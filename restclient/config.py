@@ -47,6 +47,10 @@ class Settings:
     use_system_certificates: bool = True
     port: int = 8765
     use_keychain: bool = True  # keep secret values in the Mac Keychain / Windows Credential Manager
+    # show names, emails, birth dates... in responses right away, and include them in Copy / Download
+    # (off: hidden until "Show personal data" is clicked, and always hidden in copies and downloads)
+    show_personal_data: bool = True
+    team_sharing: bool = False  # the Team button (share collection changes through GitHub); not in Settings
     # AI / MCP safety switches
     mcp_allow_write_methods: bool = False  # allow POST/PUT/PATCH/DELETE from the AI
     mcp_allow_adhoc_requests: bool = False  # allow the AI to call URLs that are not saved in a collection

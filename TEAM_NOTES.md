@@ -22,9 +22,9 @@ Safety comes first. Keys are hidden on screen and kept in the computer's keychai
 
 ## Getting it running
 
-Everyone on the team should install with git, because only a git copy has the Team button for sharing requests.
+Everyone on the team should install with git, so request changes can be shared through GitHub.
 
-| Way to install | Team button | Updates | Who it's for |
+| Way to install | Shared requests | Updates | Who it's for |
 | --- | --- | --- | --- |
 | Git copy (GitHub Desktop: Clone a Repository) | Yes | The **Update available** button pulls new code | The team |
 | Stand-alone build (.exe / .app) | No | Links to the download page | Someone who only runs requests |
@@ -64,7 +64,7 @@ All the Python is in the `restclient` folder. Each file does one job, and `ui.py
 | `models.py` | Defines what a collection, folder, request and environment look like |
 | `collection_files.py` | Reads and writes collections as one file per request |
 | `storage.py`, `workspace.py` | Load and save collections and environments |
-| `team.py` | The Team button: show, share, get and undo request changes with git |
+| `team.py` | Sharing request changes with git from inside the app (turned off) |
 | `runner.py` | Bulk Runner: runs one request for every row of a CSV and saves the results as a CSV |
 | `postman.py` | Imports from and exports to Postman |
 | `secret_store.py` | Keeps keys in the Mac Keychain or Windows Credential Manager |
@@ -112,16 +112,12 @@ Postman imports made before this version are still in each person's old `Schoolo
 
 ## Working together
 
-The Team button (the people icon above the request list) shares request changes through the work repo on GitHub. Nobody needs to type git commands.
+Request changes are shared through the work repo on GitHub.
 
-1. Add, edit, rename or delete requests as usual and click **Save**.
-2. Watch the number on the Team button. Blue counts your changes that teammates don't have yet. Orange means a teammate shared something new.
-3. Click Team, check the list, type a short note and click **Share my changes**. The app won't share a request that contains a real key.
-4. Click **Get team changes** to pick up your teammates' changes. The app also checks GitHub every 10 minutes.
-5. If you and a teammate changed the same request, the app asks which version to keep. Changes to different requests combine automatically.
-6. To put a request back the way it was, click the undo arrow next to that change.
-
-The first time you share, the app asks for your name and work email, which label your changes on GitHub.
+1. Add, edit, rename or delete requests as usual and click **Save**. Only the request files in `collections/` change.
+2. In GitHub Desktop, check the changed files, type a short summary and click **Commit**, then **Push origin**.
+3. Click **Fetch origin** / **Pull origin** to get your teammates' changes.
+4. Keys never go into request files, and neither does personal data typed into a request body.
 
 Changes to the app's code come through the separate **Update available** button. Your unshared request edits never block it.
 
@@ -151,7 +147,7 @@ Code changes reach everyone through GitHub. Git copies show **Update available**
 **Updates**
 - A git copy checks the repo it was cloned from. When new app code is there, **Update available** pulls it. Restart the app afterwards.
 - The stand-alone app checks the repo's Releases page. If the repo is private, it tells you to ask the app admin instead.
-- Request changes from teammates come through the Team button, not Update available.
+- Request changes from teammates come in when you pull in GitHub Desktop.
 
 **Builds** (the stand-alone app, which doesn't need Python)
 - On GitHub:
@@ -174,12 +170,10 @@ Most problems come from one of three things:
 
 | Problem | Fix |
 | --- | --- |
-| No Team button | Start the app from your git copy (Launch API Client), not the .exe/.app or a ZIP download. Close any older copy first. Make sure git is installed. |
 | Push says "Invalid username or token" | GitHub doesn't accept passwords here. Sign in once through GitHub Desktop (Settings → Accounts) with your work account. |
 | Push says 403 or permission denied | Ask the repo owner for Write access (repo Settings → Collaborators and teams). |
 | Error mentions SAML or SSO | On github.com, go to your profile → Settings → Applications, then click Grant next to the org for GitHub Desktop. |
-| Share refused: real key found | Replace the key in that request with a `{{variable}}`, put the key in your environment, save, and share again. |
 | My old Postman imports are missing | They're in your old `SchoologyAPIClient/collections` folder. Use the sidebar Import button. |
-| A request file won't load | The app names the file. Fix the typo in it, or undo the change from the Team button. |
+| A request file won't load | The app names the file. Fix the typo in it, or discard the change in GitHub Desktop. |
 | Where did my CSV results go? | `SchoologyAPIClient/results`, or the Open folder button in the Bulk Runner. |
-| I deleted something by mistake | If you haven't shared it yet, undo it from the Team button. Otherwise copy it back from `SchoologyAPIClient/trash`. |
+| I deleted something by mistake | If you haven't pushed it yet, discard the change in GitHub Desktop. Otherwise copy it back from `SchoologyAPIClient/trash`. |

@@ -20,8 +20,8 @@ from pathlib import Path
 
 from nicegui import app, run, ui
 
-from . import APP_NAME, __version__, copilot_setup, engine, launcher, postman, privacy, redact, runner, secret_store, \
-    support, team, updater, vault
+from . import APP_NAME, __version__, copilot_setup, engine, launcher, local_data, postman, privacy, redact, runner, \
+    secret_store, support, team, updater, vault
 from .assistant import MAX_TOOL_ROUNDS, Assistant, strip_thinking
 from .config import app_home, load_settings, save_settings
 from .knowledge import SUPPORTED as KB_TYPES, open_kb
@@ -415,7 +415,7 @@ class ClientPage:
         self.dirty = False
         self._loading = False
         self.last_result: engine.Result | None = None
-        self.show_personal = False  # personal fields in responses: hidden until the user clicks Show
+        self.show_personal = WS.settings.show_personal_data  # personal fields in responses shown right now
         self.last_resolved: engine.ResolvedRequest | None = None
         # each request's own last response, while the app is open (never written to disk); newest last
         self.responses: dict[str, tuple] = {}
@@ -586,7 +586,8 @@ class ClientPage:
                     .tooltip("New collection")
                 ui.button(icon="upload_file", on_click=self.open_import).props("flat round dense") \
                     .tooltip("Import Postman / exported file")
-                self.team_enabled = team.repo() is not None
+                # sharing through GitHub from inside the app: off unless "team_sharing": true in settings.json
+                self.team_enabled = bool(WS.settings.team_sharing) and team.repo() is not None
                 self.team_status, self.team_seen, self.team_busy = None, -1, False
                 with ui.button(icon="groups", on_click=self.open_team).props("flat round dense") as team_btn:
                     self.team_badge = ui.badge("", color="primary").props("floating rounded")
@@ -1015,8 +1016,8 @@ class ClientPage:
                 self.personal_btn = ui.button("Show personal data", icon="visibility",
                                               on_click=self.toggle_personal_data) \
                     .props("flat dense no-caps color=grey-8") \
-                    .tooltip("Names, emails, birth dates, phones and addresses are hidden. Click to show them on "
-                             "screen. Copies, downloads and saved files always keep them hidden.")
+                    .tooltip("Names, emails, birth dates, phones and addresses. Show / hide them on screen. "
+                             "With the Settings switch on, copies and downloads include what is showing.")
                 self.personal_btn.set_visibility(False)
                 ui.button("Copy for ticket", icon="assignment", on_click=self.copy_for_ticket) \
                     .props("flat dense no-caps").tooltip("Request, environment, status, meaning and key fields, "
@@ -1025,6 +1026,11 @@ class ClientPage:
                     .tooltip("Copy response body")
                 ui.button(icon="download", on_click=self.download_response).props("flat round dense") \
                     .tooltip("Save response to a file")
+            with ui.row().classes("items-center no-wrap gap-2 text-sm text-red-8") as self.personal_warn:
+                ui.icon("warning", size="xs")
+                ui.label("Personal data is showing. You are responsible for protecting it: share it only in "
+                         "internal tickets, and delete copies when you're done (Settings > Personal data).")
+            self.personal_warn.set_visibility(False)
             self.note_label = ui.label().classes("text-sm text-blue-8")
             with ui.row().classes("items-start no-wrap gap-2 text-sm text-orange-9") as self.tip_row:
                 ui.icon("lightbulb", size="xs").classes("mt-[2px]")
@@ -1450,12 +1456,13 @@ class ClientPage:
         self.sent_view.value = redact.redact("\n".join(sent), secrets)  # never show keys on screen
         has_personal = privacy.has_personal_data(raw) or privacy.has_personal_data(rr.body or "")
         self.personal_btn.set_visibility(has_personal)
+        self.personal_warn.set_visibility(has_personal and self.show_personal)
         self.personal_btn.text = "Hide personal data" if self.show_personal else "Show personal data"
         self.personal_btn.props(f"icon={'visibility_off' if self.show_personal else 'visibility'}")
 
     def show_result(self, rr: engine.ResolvedRequest, res: engine.Result, tip: str = "") -> None:
         self.last_result, self.last_resolved = res, rr
-        self.show_personal = False  # every new response starts hidden
+        self.show_personal = WS.settings.show_personal_data  # every new response starts as the setting says
         self.tip_label.text = tip
         self.tip_row.set_visibility(bool(tip))
         self.status_badge.set_visibility(True)
@@ -1478,7 +1485,8 @@ class ClientPage:
         """An empty response panel (a request that hasn't been sent yet)."""
         self.last_result = self.last_resolved = None
         self.last_meta = ("", "", "")
-        self.show_personal = False
+        self.show_personal = WS.settings.show_personal_data
+        self.personal_warn.set_visibility(False)
         self.status_badge.set_visibility(False)
         self.meta_label.text = "Send a request to see the response here."
         self.personal_btn.set_visibility(False)
@@ -1508,32 +1516,143 @@ class ClientPage:
                  if include_credentials else "cURL (keys and secrets hidden, safe to share)")
         self.show_text(title, curl, "Shell")
 
+    def _copies_include_personal(self) -> bool:
+        """Copies and downloads include personal data only when the setting is on and it is showing on screen."""
+        return bool(WS.settings.show_personal_data and self.show_personal)
+
     def _shareable_body(self) -> str:
         res, rr = self.last_result, self.last_resolved
         if not res:
             return ""
-        body = privacy.mask_text(res.pretty_body(), True) if not res.error else res.error  # personal data stays hidden
+        hide = not self._copies_include_personal()
+        body = privacy.mask_text(res.pretty_body(), hide) if not res.error else res.error
         return redact.redact(body or "", rr.auth.secret_values() if rr else ())
+
+    def _body_has_personal(self) -> bool:
+        """The copy / download of the response body includes personal data."""
+        res = self.last_result
+        return bool(res and not res.error and self._copies_include_personal()
+                    and privacy.has_personal_data(res.pretty_body()))
 
     def copy_response(self) -> None:
         if self.last_result:
             ui.clipboard.write(self._shareable_body())
-            ui.notify("Response copied (keys and tokens hidden)", timeout=1500)
+            if self._body_has_personal():
+                self.warn_personal_copy()
+            else:
+                ui.notify("Response copied (keys and tokens hidden)", timeout=1500)
 
     def copy_for_ticket(self) -> None:
         if not self.last_result or not self.last_resolved:
             ui.notify("Send a request first", type="warning")
             return
         title, env_name, auth_type = self.last_meta
-        ui.clipboard.write(support.ticket_text(title, env_name, self.last_resolved, self.last_result, auth_type))
-        ui.notify("Copied for a ticket: keys and secrets are hidden. Paste it into the ticket.", type="positive")
+        hide = not self._copies_include_personal()
+        text = support.ticket_text(title, env_name, self.last_resolved, self.last_result, auth_type, hide)
+        ui.clipboard.write(text)
+        if not hide and text != support.ticket_text(title, env_name, self.last_resolved, self.last_result,
+                                                    auth_type, True):
+            self.warn_personal_copy(ticket=True)
+        else:
+            ui.notify("Copied for a ticket: keys and secrets are hidden. Paste it into the ticket.", type="positive")
 
     def download_response(self) -> None:
         if not self.last_result:
             return
         is_json = self.last_result.json() is not None
         name = "".join(ch if ch.isalnum() or ch in "-_ " else "_" for ch in self.current.name).strip() or "response"
-        ui.download.content(self._shareable_body().encode("utf-8"), f"{name}.{'json' if is_json else 'txt'}")
+        filename = f"{name}.{'json' if is_json else 'txt'}"
+        data = self._shareable_body().encode("utf-8")
+        ui.download.content(data, filename)
+        if self._body_has_personal():
+            local_data.remember_download(filename, data)
+            self.warn_personal_download(filename)
+
+    def warn_personal_copy(self, ticket: bool = False) -> None:
+        what = "The ticket summary" if ticket else "The response"
+        with self.dialog_host, ui.dialog() as d, ui.card().classes("max-w-xl"):
+            with ui.row().classes("items-center gap-2"):
+                ui.icon("warning", color="red-8")
+                ui.label("Copied WITH personal data").classes("text-lg font-medium")
+            ui.markdown(f"{what} is on your clipboard **with names, emails or other personal data in it**. "
+                        "You are responsible for protecting it:\n\n"
+                        "- Paste it only into an **internal** ticket.\n"
+                        "- It stays on your clipboard until you copy something else. Clear it when you're done.")
+            with ui.row().classes("w-full justify-end"):
+                def clear() -> None:
+                    ui.clipboard.write("")
+                    d.close()
+                    ui.notify("Clipboard cleared", timeout=1200)
+
+                ui.button("Clear clipboard", icon="backspace", on_click=clear).props("flat no-caps")
+                ui.button("I understand", on_click=d.close).props("no-caps")
+        d.open()
+
+    def warn_personal_download(self, filename: str) -> None:
+        folder = local_data.downloads_folder()
+        with self.dialog_host, ui.dialog() as d, ui.card().classes("max-w-xl"):
+            with ui.row().classes("items-center gap-2"):
+                ui.icon("warning", color="red-8")
+                ui.label("Downloaded WITH personal data").classes("text-lg font-medium")
+            ui.markdown(f"**{filename}** has names, emails or other personal data in it, and it is **not "
+                        f"encrypted**. Your browser saved it in your Downloads folder (`{folder}`) unless you "
+                        "changed that.\n\nYou are responsible for protecting it: don't attach it to an external "
+                        "ticket, and delete it when you're done. **Settings > See and delete personal data** "
+                        "finds and deletes it for you.")
+            with ui.row().classes("w-full justify-end"):
+                ui.button("Open Downloads folder", icon="folder_open",
+                          on_click=lambda: self.open_folder(folder)).props("flat no-caps")
+                ui.button("I understand", on_click=d.close).props("no-caps")
+        d.open()
+
+    async def personal_data_dialog(self) -> None:
+        """Where personal data is kept on this computer, with one button to delete all of it."""
+        places = await run.io_bound(local_data.places, WS.settings)
+        with self.dialog_host, ui.dialog() as d, ui.card().classes("w-[620px] max-w-full"):
+            ui.label("Personal data on this computer").classes("text-lg font-medium")
+            ui.label("Names, emails and other personal data from responses can be kept in these places. The app's "
+                     "own files are encrypted; downloads are not.").classes("text-sm text-grey-7")
+            for p in places:
+                with ui.row().classes("w-full items-center no-wrap gap-2"):
+                    ui.icon("description" if p.count else "check_circle",
+                            color="orange-8" if p.count else "green-7", size="sm")
+                    with ui.column().classes("gap-0 flex-1 min-w-0"):
+                        ui.label(f"{p.label}: " + (f"{p.count} file{'s' if p.count != 1 else ''}" if p.count
+                                                   else "nothing")).classes("text-sm")
+                        ui.label(str(p.path)).classes("text-xs text-grey-7 break-all")
+                    folder = p.path if p.path.is_dir() else p.path.parent
+                    ui.button(icon="folder_open", on_click=lambda f=folder: self.open_folder(f)) \
+                        .props("flat round dense").tooltip("Open the folder")
+            ui.label("Downloads you moved, renamed or changed can't be found: delete those yourself. Clear your "
+                     "clipboard too if you copied personal data.").classes("text-xs text-grey-7")
+            with ui.row().classes("w-full justify-end"):
+                ui.button("Clear clipboard", icon="backspace",
+                          on_click=lambda: (ui.clipboard.write(""), ui.notify("Clipboard cleared", timeout=1200))) \
+                    .props("flat no-caps")
+                ui.button("Close", on_click=lambda: d.submit(False)).props("flat no-caps")
+                ui.button("Delete all of it", icon="delete_forever", on_click=lambda: d.submit(True)) \
+                    .props("no-caps color=negative").set_enabled(any(p.count for p in places))
+        go = await d
+        d.delete()
+        if not go or not await self.confirm(
+                "Delete personal data?",
+                "This permanently deletes your recent lookups, saved Bulk Runner results, the personal data you "
+                "typed into request bodies, and the downloads listed. **It can't be undone.**",
+                "Delete", "negative"):
+            return
+        problems = await run.io_bound(local_data.delete_all, WS.settings)
+        ui.clipboard.write("")
+        WS.reload()  # bodies come back from the files, with the personal values blank
+        self.render_tree.refresh()
+        self.render_recent.refresh()
+        c = self.collection()
+        if c and not self.dirty and c.find_request(self.current.id) is not None:
+            self.load_request(c.find_request(self.current.id).clone(), c.id)
+        if problems:
+            ui.notify("Some files couldn't be deleted (close them and try again): " + "; ".join(problems),
+                      type="warning", multi_line=True, timeout=0, close_button=True)
+        else:
+            ui.notify("Personal data deleted from this computer", type="positive")
 
     # ------------------------------------------------------- recent lookups
     @ui.refreshable_method
@@ -2840,6 +2959,19 @@ class ClientPage:
                 ui.label("No password store is available on this computer, so secrets stay in the environment "
                          "files.").classes("text-xs text-grey-7")
             ui.separator()
+            ui.label("Personal data").classes("text-base font-medium")
+            ui.switch("Show personal data (names, emails, birth dates...) in responses, and include it in Copy for "
+                      "ticket, Copy and Download", value=s.show_personal_data,
+                      on_change=lambda e: setattr(s, "show_personal_data", e.value))
+            with ui.row().classes("items-start no-wrap gap-2 text-xs text-red-8"):
+                ui.icon("warning", size="xs").classes("mt-[1px]")
+                ui.label("When this is on, personal data is exposed on your screen, on your clipboard and in "
+                         "downloaded files. You are responsible for protecting it: share it only in internal "
+                         "tickets and delete copies when you're done. Keys and secrets stay hidden either way, "
+                         "and nothing personal is ever sent to the AI.")
+            ui.button("See and delete personal data on this computer", icon="delete_sweep",
+                      on_click=self.personal_data_dialog).props("flat dense no-caps")
+            ui.separator()
             with ui.row().classes("w-full items-center gap-2"):
                 ui.label(f"Version {__version__}").classes("text-sm")
                 ui.button("Check for updates", icon="system_update",
@@ -2849,11 +2981,20 @@ class ClientPage:
                 ui.button("Save", on_click=lambda: d.submit(True)).props("no-caps")
         ok = await d
         d.delete()
+        if ok and s.show_personal_data and not WS.settings.show_personal_data and not await self.confirm(
+                "Show personal data?",
+                "Responses will show names, emails and other personal data, and **Copy for ticket, Copy and "
+                "Download will include it**. You are responsible for protecting it: share it only in internal "
+                "tickets and delete copies when you're done.", "I understand, show it", "negative"):
+            s.show_personal_data = False
         if ok:
             keychain_changed = s.use_keychain != WS.settings.use_keychain
             save_settings(s)
             WS.settings = s
             WS.reload()
+            self.show_personal = s.show_personal_data
+            if self.last_result and self.last_resolved:
+                self._render_response_text(self.last_resolved, self.last_result)
             if keychain_changed:  # move every environment's secrets into (or out of) the password store
                 for env in WS.environments:
                     WS.save_environment(env)

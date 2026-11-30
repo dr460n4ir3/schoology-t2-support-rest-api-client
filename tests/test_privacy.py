@@ -174,3 +174,85 @@ def test_clearing_a_request_secret_removes_it(tmp_path, keychain):
     store.save_collection(c)
     assert "my-secret-5678" not in keychain.values()
     assert Store(s).load_collections()[0].find_request("list-users").auth.consumer_secret == ""
+
+
+# ------------------------------------------------------------------ personal data typed into request bodies
+def test_strip_personal_blanks_typed_values_only():
+    body = json.dumps({"email": "pat@example.test", "name_first": "Pat", "role_id": 3, "school_uid": "S-1",
+                       "name_last": "{{last_name}}", "userIds": [{"type": "email", "identifier": "p@x.test"}]})
+    clean = json.loads(privacy.strip_personal(body))
+    assert clean["email"] == "" and clean["name_first"] == "" and clean["userIds"][0]["identifier"] == ""
+    assert clean["role_id"] == 3 and clean["school_uid"] == "S-1" and clean["name_last"] == "{{last_name}}"
+    assert privacy.strip_personal('{"email": "{{email}}"}') is None  # only variables: nothing to strip
+    assert privacy.strip_personal("not json") is None
+
+
+def _update_user_collection(body: str):
+    from restclient.models import Collection, Folder, Request
+    r = Request(id="update-user", name="Update user", method="PUT", url="{{base_url}}/users/{{user_id}}",
+                body_mode="json", body=body)
+    return Collection(id="schoology", name="Schoology", items=[Folder(id="f-users", name="Users", items=[r])])
+
+
+def test_personal_data_typed_into_a_body_stays_off_the_file(tmp_path, keychain, monkeypatch):
+    monkeypatch.setenv("RESTCLIENT_HOME", str(tmp_path / "home"))
+    s = Settings(collections_dir=str(tmp_path / "c"), environments_dir=str(tmp_path / "e"))
+    body = json.dumps({"email": "pat.real@school.test", "role_id": 3}, indent=2)
+    Store(s).save_collection(_update_user_collection(body))
+    text = (tmp_path / "c" / "Schoology" / "Users" / "Update user.json").read_text(encoding="utf-8")
+    assert "pat.real@school.test" not in text and "role_id" in text
+    kept = (tmp_path / "home" / "request-bodies.json").read_bytes()
+    assert vault.is_encrypted(kept) and b"pat.real" not in kept
+    again = Store(s).load_collections()[0]  # reopening the app: the typed body comes back
+    assert again.find_request("update-user").body == body
+
+
+def test_older_file_with_personal_data_in_its_body_is_cleaned(tmp_path, keychain, monkeypatch):
+    from restclient import collection_files as cf
+    monkeypatch.setenv("RESTCLIENT_HOME", str(tmp_path / "home"))
+    s = Settings(collections_dir=str(tmp_path / "c"), environments_dir=str(tmp_path / "e"))
+    folder = tmp_path / "c" / "Schoology"
+    cf.write_collection(_update_user_collection('{"email": "pat.real@school.test"}'), folder, strip_secrets=False)
+    c = Store(s).load_collections()[0]
+    assert "pat.real@school.test" not in (folder / "Users" / "Update user.json").read_text(encoding="utf-8")
+    assert "pat.real@school.test" in c.find_request("update-user").body
+
+
+def test_teammate_changed_body_wins_over_the_kept_one(tmp_path, keychain, monkeypatch):
+    monkeypatch.setenv("RESTCLIENT_HOME", str(tmp_path / "home"))
+    s = Settings(collections_dir=str(tmp_path / "c"), environments_dir=str(tmp_path / "e"))
+    Store(s).save_collection(_update_user_collection('{"email": "pat.real@school.test"}'))
+    path = tmp_path / "c" / "Schoology" / "Users" / "Update user.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["body"] = '{\n  "email": "{{email}}"\n}'
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert Store(s).load_collections()[0].find_request("update-user").body == data["body"]
+
+
+def test_ticket_includes_personal_data_only_when_asked():
+    from restclient import engine
+    from restclient.models import Auth
+    res = engine.Result(status=200, reason="OK", text=json.dumps({"id": 5, "primary_email": "pat@example.test"}))
+    rr = engine.ResolvedRequest(method="GET", url="https://x.test/users/5", auth=Auth(type="none"))
+    assert "pat@example.test" not in support.ticket_text("Get user", "Dev", rr, res)
+    assert "pat@example.test" in support.ticket_text("Get user", "Dev", rr, res, hide_personal=False)
+
+
+def test_personal_data_places_and_delete(tmp_path, keychain, monkeypatch):
+    from restclient import local_data
+    monkeypatch.setenv("RESTCLIENT_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(local_data, "downloads_folder", lambda: tmp_path / "Downloads")
+    (tmp_path / "Downloads").mkdir()
+    s = Settings(collections_dir=str(tmp_path / "c"), environments_dir=str(tmp_path / "e"),
+                 results_dir=str(tmp_path / "r"))
+    Store(s).save_collection(_update_user_collection('{"email": "pat.real@school.test"}'))
+    data = b'{"primary_email": "pat@example.test"}'
+    (tmp_path / "Downloads" / "Get user (1).json").write_bytes(data)  # the browser renamed it
+    (tmp_path / "Downloads" / "Get user.json").write_bytes(b"someone else's file")  # never touched
+    local_data.remember_download("Get user.json", data)
+    counts = {p.label: p.count for p in local_data.places(s)}
+    assert counts["Request bodies with personal data"] == 1 and counts["Downloaded responses with personal data"] == 1
+    assert local_data.delete_all(s) == []
+    assert not (tmp_path / "Downloads" / "Get user (1).json").exists()
+    assert (tmp_path / "Downloads" / "Get user.json").exists()
+    assert not any(p.count for p in local_data.places(s))

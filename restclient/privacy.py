@@ -3,8 +3,9 @@
 Schoology and OneRoster responses are JSON, so personal fields can be found by name (email, name_first,
 givenName, birthDate, phone, address...). Their values are replaced with HIDDEN:
   * passwords, tokens and secrets: always hidden, everywhere;
-  * personal fields: hidden on screen until the user clicks "Show personal data", and always hidden in anything
-    copied, downloaded, saved or sent to an AI.
+  * personal fields: always hidden in anything saved by the app or sent to an AI. On screen and in Copy for
+    ticket / Copy / Download they show when the "Show personal data" setting is on (the default, for internal
+    tickets; the user is warned) and are hidden until "Show personal data" is clicked when it is off.
 Ids (user id, sourcedId, school uid) are not personal data on their own and stay visible: support work needs them.
 """
 
@@ -120,3 +121,55 @@ def mask_text(text: str, hide_personal: bool = True) -> str:
 
 def has_personal_data(text: str) -> bool:
     return mask_text(text, True) != mask_text(text, False)
+
+
+# ------------------------------------------------------------------ request bodies typed by the user
+def _real_value(value) -> bool:
+    """A value someone typed in (not blank, a {{variable}} or a PASTE-... placeholder)."""
+    if value is None or isinstance(value, bool) or value == "":
+        return False
+    if isinstance(value, str):
+        return "{{" not in value and not value.strip().upper().startswith("PASTE")
+    return True
+
+
+def _blank_personal(data):
+    """(copy with typed personal values set to "", whether anything changed)."""
+    if isinstance(data, dict):
+        out, changed = {}, False
+        label = next((data.get(n) for n in ("key", "name", "field", "type") if isinstance(data.get(n), str)), None)
+        pair = bool(label) and is_personal_field(label)
+        for k, v in data.items():
+            if is_personal_field(k) or (pair and k in ("value", "identifier")):
+                new, did = _blank_all(v)
+            else:
+                new, did = _blank_personal(v)
+            out[k], changed = new, changed or did
+        return out, changed
+    if isinstance(data, list):
+        pairs = [_blank_personal(v) for v in data]
+        return [p[0] for p in pairs], any(p[1] for p in pairs)
+    return data, False
+
+
+def _blank_all(value):
+    if isinstance(value, dict):
+        pairs = {k: _blank_all(v) for k, v in value.items()}
+        return {k: p[0] for k, p in pairs.items()}, any(p[1] for p in pairs.values())
+    if isinstance(value, list):
+        pairs = [_blank_all(v) for v in value]
+        return [p[0] for p in pairs], any(p[1] for p in pairs)
+    return ("", True) if _real_value(value) else (value, False)
+
+
+def strip_personal(text: str) -> str | None:
+    """A JSON request body with the personal values someone typed in (emails, names, birth dates...) set to "",
+    or None when it has none. {{variables}} are kept: they hold no personal data."""
+    if not text or text.lstrip()[:1] not in "{[":
+        return None
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return None
+    clean, changed = _blank_personal(data)
+    return json.dumps(clean, indent=2, ensure_ascii=False) if changed else None

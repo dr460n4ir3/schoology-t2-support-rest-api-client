@@ -99,7 +99,9 @@ def key_fields(data, limit: int = 15) -> list[tuple[str, str]]:
 
 
 def ticket_text(title: str, environment: str, rr: engine.ResolvedRequest, res: engine.Result,
-                auth_type: str = "") -> str:
+                auth_type: str = "", hide_personal: bool = True) -> str:
+    """A summary to paste into a ticket. Keys and secrets are always hidden; personal data unless
+    hide_personal=False (the "Show personal data" setting, for internal tickets)."""
     lines = [f"Request: {res.method or rr.method} {title}",
              f"Environment: {environment or '(none)'}",
              f"URL: {res.url or rr.url}",
@@ -113,12 +115,12 @@ def ticket_text(title: str, environment: str, rr: engine.ResolvedRequest, res: e
         lines.append(f"Meaning: {tip}")
     if res.note:
         lines.append(f"Note: {res.note}")
-    fields = key_fields(privacy.mask(res.json())) if not res.error else []  # personal data stays hidden
+    fields = key_fields(privacy.mask(res.json(), hide_personal)) if not res.error else []
     if fields:
         lines.append("Key fields:")
         lines += [f"  {k}: {v}" for k, v in fields]
     elif res.text and not res.error and res.status and res.status >= 400:
-        lines.append("Response: " + " ".join(res.text.split())[:400])
+        lines.append("Response: " + " ".join(privacy.mask_text(res.text, hide_personal).split())[:400])
     return redact.redact("\n".join(lines), rr.auth.secret_values())
 
 

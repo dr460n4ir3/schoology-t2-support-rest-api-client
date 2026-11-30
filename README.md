@@ -63,15 +63,16 @@ A lightweight Postman replacement for the PS SYG Support team. Written in Python
 7. **Updates**: when a new version is on GitHub, a green **Update available** button appears at the top.
    Click it, then **Update now** and **Restart now**. You can also check under **Settings (⚙) → Check for
    updates**.
-8. **Team** (the 👥 button above the request list): share request changes with your teammates.
-   - Add, edit, rename or delete requests as usual and click **Save**. A blue number on 👥 counts your
-     changes that teammates don't have yet. An orange number means teammates shared something new.
-   - Click 👥, check the list, type a short note about what you changed and click **Share my changes**.
-     Click **Get team changes** to pick up theirs. The ↶ next to a change undoes it.
-   - If you and a teammate changed the same request, the app asks which version to keep.
-   - The first time, it asks for your name and email (the one on your GitHub account) to label your changes.
-   - Never put real keys in a request. Use `{{variables}}` and keep the keys in your environment. The app
-     refuses to share a request that contains a real key or secret.
+8. **Personal data** (names, emails, birth dates, phones, addresses) shows in responses, and **Copy for
+   ticket**, **Copy** and **Download** include it, for internal tickets. You are responsible for protecting
+   it. A red line under the response says when it's showing, and copying or downloading it shows a warning.
+   - Turn it off in **Settings (⚙) → Personal data**: then it's hidden until you click **Show personal
+     data**, and copies and downloads always hide it.
+   - **Settings → See and delete personal data on this computer** lists where it's kept (recent lookups,
+     saved Bulk Runner results, request bodies, downloaded responses) and deletes all of it.
+   - Keys and secrets are always hidden, and nothing personal is sent to the AI.
+   - Personal data typed into a request body is never saved into the request file: the file keeps the
+     body with those values blank, and your copy stays encrypted on your computer.
 9. Close the browser tab when you're done. The ⏻ button (top right) fully stops the app.
 
 Requests live in the project folder's `collections` folder, one file per request (see *Team collections*
@@ -158,12 +159,9 @@ entry still shows up (after the listed items, A-Z). A deleted file just disappea
 app skips that one file and says which one.
 
 **Working together**:
-- In the app: the **Team** (👥) button shows your changes, **Share my changes** commits and pushes only
-  `collections/`, and **Get team changes** pulls. If two people changed the same request, it asks whose
-  version to keep. It checks GitHub every 10 minutes. App updates still come through **Update available**,
-  and your unshared request edits never block them.
-- In git directly: edit, `git add collections`, `git commit`, `git pull --rebase`, `git push`. Pull requests
-  work too, if you'd rather review changes first.
+- Edit requests in the app (click **Save**) or on GitHub, then commit and push `collections/` with GitHub
+  Desktop or git (`git add collections`, `git commit`, `git pull --rebase`, `git push`). Pull requests work
+  too, if you'd rather review changes first.
 
 **Setting up a teammate**:
 1. On GitHub: repo **Settings → Collaborators → Add people**, then add their GitHub account (they accept the
@@ -310,7 +308,7 @@ restclient/
   variables.py            {{variable}} substitution and precedence
   storage.py, workspace.py  load/save files
   collection_files.py     collections on disk: a folder per collection, a file per request
-  team.py                 Team button: show / share / get / undo collection changes with git
+  team.py                 sharing collection changes with git from the app (off by default)
   postman.py              Postman import/export
   launcher.py             Database tab: run sign-in commands, list/open connection files
   secret_store.py         keys/secrets in the Mac Keychain / Windows Credential Manager

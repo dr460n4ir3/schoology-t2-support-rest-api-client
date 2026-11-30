@@ -4,7 +4,8 @@ environments (one JSON file each, encrypted: see vault.py).
 Secret environment values (the lock icon) and auth secrets are kept in the Mac Keychain / Windows Credential
 Manager when one is available (see secret_store.py); the environment file then only says "keychain": true.
 The same goes for collections: a key or secret typed on a request's Auth tab is never written into the request
-file (those files go to GitHub).
+file (those files go to GitHub). Personal data typed into a request body is kept out of the file too: the whole
+body is kept in an encrypted file in the app folder (request-bodies.json, see vault.py) and put back on load.
 """
 
 from __future__ import annotations
@@ -16,12 +17,18 @@ import shutil
 from pathlib import Path
 
 from . import collection_files as cf
-from . import redact, secret_store, vault
+from . import privacy, redact, secret_store, vault
 from .config import Settings, app_home, resource_dir
 from .models import Collection, Environment
 from .variables import is_unset
 
 log = logging.getLogger(__name__)
+
+BODIES_FILE = "request-bodies.json"  # request bodies with personal data in them (encrypted, this computer only)
+
+
+def bodies_path() -> Path:
+    return app_home() / BODIES_FILE
 
 
 _SECRET_NAMES = ("secret", "password", "token", "api_key", "apikey")
@@ -95,6 +102,57 @@ class Store:
         self.settings = settings
         self.load_errors: list[str] = []
         self._kept: dict[str, str] = {}  # collection secrets already in the keychain (account -> value)
+        self._bodies: dict[str, str] | None = None  # "<collection id>/<request id>" -> body with personal data
+
+    # ------------------------------------------------- bodies with personal data (encrypted, this computer only)
+    def _private_bodies(self) -> dict[str, str]:
+        if self._bodies is None:
+            try:
+                data = json.loads(vault.read_text(bodies_path())) if bodies_path().exists() else {}
+            except (OSError, ValueError, vault.VaultError) as exc:
+                log.warning("Could not read %s: %s", BODIES_FILE, exc)
+                data = {}
+            self._bodies = {k: v for k, v in data.items() if isinstance(v, str)} if isinstance(data, dict) else {}
+        return self._bodies
+
+    def _write_bodies(self) -> None:
+        bodies = self._private_bodies()
+        if bodies:
+            vault.write_text(bodies_path(), json.dumps(bodies, indent=2, ensure_ascii=False))
+        else:
+            bodies_path().unlink(missing_ok=True)
+
+    def _fill_bodies(self, c: Collection) -> bool:
+        """Put back the bodies kept on this computer. Returns True when a file has personal data in its body."""
+        bodies, plain, changed = self._private_bodies(), False, False
+        for _trail, r in c.walk():
+            key = f"{c.id}/{r.id}"
+            if privacy.strip_personal(r.body) is not None:
+                plain = True
+                continue
+            kept = bodies.get(key)
+            if kept is None:
+                continue
+            if privacy.strip_personal(kept) == r.body:
+                r.body = kept
+            else:  # the shared body was changed since (e.g. by a teammate): theirs wins
+                del bodies[key]
+                changed = True
+        if changed:
+            self._write_bodies()
+        return plain
+
+    def _bodies_to_private(self, c: Collection) -> None:
+        bodies = self._private_bodies()
+        before = dict(bodies)
+        prefix = f"{c.id}/"
+        for key in [k for k in bodies if k.startswith(prefix)]:
+            del bodies[key]
+        for _trail, r in c.walk():
+            if privacy.strip_personal(r.body) is not None:
+                bodies[f"{c.id}/{r.id}"] = r.body
+        if bodies != before:
+            self._write_bodies()
 
     def use_keychain(self) -> bool:
         return bool(getattr(self.settings, "use_keychain", True)) and secret_store.available()
@@ -154,7 +212,7 @@ class Store:
         """Put the collection's secrets back from the keychain. Returns True when a file still had one in it."""
         if not self.use_keychain():
             return False
-        plain = False
+        plain = self._fill_bodies(c)
         for account, obj, attr in _collection_secret_slots(c):
             value = getattr(obj, attr)
             if _storable(value):
@@ -178,6 +236,11 @@ class Store:
         """Keep the collection's secrets in the keychain. Returns False when the keychain couldn't be used."""
         if not self.use_keychain():
             return False
+        try:
+            self._bodies_to_private(c)
+        except OSError as exc:
+            log.warning("Could not keep the request bodies of '%s' on this computer: %s", c.name, exc)
+            return False  # don't drop what was typed: it stays in the files, as without a password store
         try:
             for account, obj, attr in _collection_secret_slots(c):
                 value = getattr(obj, attr)

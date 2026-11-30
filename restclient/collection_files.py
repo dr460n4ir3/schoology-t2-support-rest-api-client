@@ -15,6 +15,10 @@ git merge can't lose a request. Missing ids are derived from the file's path, so
 Secrets are never written into these files (they go to GitHub): a key/secret typed on an Auth tab, or a value
 marked secret (the lock icon), is written as "" and the file only says "keychain". The value itself is kept in the
 Mac Keychain / Windows Credential Manager by storage.py.
+
+Personal data typed into a JSON body (an email, a name, a birth date...) is left out the same way: the file keeps
+the body with those values set to "", and the full body is kept encrypted on this computer by storage.py.
+{{variables}} are kept as they are.
 """
 
 from __future__ import annotations
@@ -28,6 +32,7 @@ import time
 import uuid
 from pathlib import Path
 
+from . import privacy
 from .models import Auth, Collection, Folder, Item, KV, Request, kv_list
 from .secret_store import AUTH_SECRET_FIELDS
 from .variables import is_unset
@@ -78,6 +83,8 @@ def has_plain_secrets(data: dict) -> bool:
     auth = data.get("auth") if isinstance(data.get("auth"), dict) else {}
     if any(is_real_secret(auth.get(f)) for f in AUTH_SECRET_FIELDS):
         return True
+    if isinstance(data.get("body"), str) and privacy.strip_personal(data["body"]) is not None:
+        return True  # personal data typed into a body (an email, a name...)
     return any(isinstance(kv, dict) and kv.get("secret") and is_real_secret(kv.get("value"))
                for name in ("params", "headers", "form", "variables") for kv in data.get(name) or [])
 
@@ -106,7 +113,8 @@ def request_to_file(r: Request, strip_secrets: bool = True) -> dict:
     if r.body_mode != "none":
         d["body_mode"] = r.body_mode
     if r.body:
-        d["body"] = r.body
+        # personal data typed into the body stays on this computer (storage.py), the file keeps the rest
+        d["body"] = (privacy.strip_personal(r.body) if strip_secrets else None) or r.body
     if r.form:
         d["form"] = [_kv_out(f, strip_secrets) for f in r.form]
     if r.auth.type != "inherit":
