@@ -1,7 +1,9 @@
 """The web UI (NiceGUI). Runs locally and opens in the browser at http://127.0.0.1:<port>.
 
-Layout:  header (environment picker, settings)  |  left: collections tree
-         main tabs: Request · Bulk Runner · Environments · Database · Assistant · AI & Help
+Layout:  header (title, version, environment picker, Tools menu, settings)  |  left: collections tree
+         main tabs: Request · Bulk Runner · Environments
+         Tools menu (a tab shows while open): AI Assistant · Collection Tester · Collection Cleaner · Database ·
+         AI setup & Help
 """
 
 from __future__ import annotations
@@ -20,8 +22,8 @@ from pathlib import Path
 
 from nicegui import app, run, ui
 
-from . import APP_NAME, __version__, copilot_setup, engine, launcher, local_data, postman, privacy, redact, runner, \
-    secret_store, support, team, updater, vault
+from . import APP_BYLINE, APP_NAME, __version__, cleaner, copilot_setup, engine, launcher, local_data, postman, \
+    privacy, redact, runner, secret_store, support, team, tester, updater, vault
 from .assistant import MAX_TOOL_ROUNDS, Assistant, strip_thinking
 from .config import app_home, load_settings, save_settings
 from .knowledge import SUPPORTED as KB_TYPES, open_kb
@@ -403,6 +405,16 @@ class StreamBubble:
         self.column.delete()
 
 
+# the Tools menu (top right): tab name, menu label, icon
+TOOLS = [
+    ("Assistant", "AI Assistant", "forum"),
+    ("Collection Tester", "Collection Tester", "fact_check"),
+    ("Collection Cleaner", "Collection Cleaner", "cleaning_services"),
+    ("Database", "Database", "storage"),
+    ("AI & Help", "AI setup & Help", "smart_toy"),
+]
+
+
 # ======================================================================= the page ======
 class ClientPage:
     def __init__(self):
@@ -427,6 +439,15 @@ class ClientPage:
         self.run_cancel: threading.Event | None = None
         self.running = False
         self._shown_results = -1
+        # collection tester / cleaner state
+        self.test_results: list[tester.TestResult] = []
+        self.test_findings: list[tester.Finding] = []
+        self.test_cancel: threading.Event | None = None
+        self.testing = False
+        self._test_total = 0
+        self._shown_tests = -1
+        self.clean_fixes: list[cleaner.Fix] = []
+        self.clean_checks: list = []
         self.env_edit: Environment | None = None
         self.env_health: dict[str, support.HealthResult] = {}  # environment id -> last connection test
         self.last_meta: tuple[str, str, str] = ("", "", "")  # (request title, environment, auth type) of last send
@@ -557,13 +578,26 @@ class ClientPage:
         with ui.header(elevated=False).classes("app-header items-center px-3 py-1 gap-2"):
             ui.button(icon="menu", on_click=lambda: self.drawer.toggle()).props("flat round dense")
             ui.icon("api", size="sm", color="primary")
-            ui.label(APP_NAME).classes("text-lg font-semibold")
+            with ui.column().classes("gap-0"):
+                ui.label(APP_NAME).classes("text-lg font-semibold leading-tight")
+                with ui.row().classes("gap-2 items-center no-wrap"):
+                    ui.label(APP_BYLINE).classes("text-xs text-grey-7")
+                    ui.label(self.version_text()).classes("text-xs text-grey-7") \
+                        .tooltip("The app's version, and when this copy last got new code (Update available, "
+                                 "GitHub Desktop or git pull)")
             ui.space()
             ui.label("Environment").classes("text-sm text-grey-7")
             self.env_select = ui.select({}, value=None, with_input=True, clearable=True,
                                         on_change=self.on_env_change) \
                 .props('dense outlined options-dense placeholder="No environment"').classes("w-80")
             self.refresh_env_options()
+            with ui.button("Tools", icon="handyman").props("flat dense no-caps icon-right=arrow_drop_down"):
+                with ui.menu():
+                    for name, label, icon in TOOLS:
+                        with ui.menu_item(on_click=lambda n=name: self.tabs.set_value(n)):
+                            with ui.row().classes("items-center gap-3 no-wrap"):
+                                ui.icon(icon, size="sm", color="primary")
+                                ui.label(label)
             self.update_btn = ui.button("Update available", icon="system_update",
                                         on_click=lambda: self.show_update_dialog(self.update_status)) \
                 .props("flat dense no-caps color=positive").tooltip("A newer version of the app is on GitHub")
@@ -601,13 +635,14 @@ class ClientPage:
             with ui.scroll_area().classes("w-full flex-grow").style("height: calc(100vh - 150px)"):
                 self.render_tree()
 
-        with ui.tabs().classes("w-full").props("align=left no-caps") as self.tabs:
+        with ui.tabs(on_change=self.on_tab_change).classes("w-full").props("align=left no-caps") as self.tabs:
             ui.tab("Request", icon="send")
             ui.tab("Bulk Runner", icon="playlist_play")
             ui.tab("Environments", icon="tune")
-            ui.tab("Database", icon="storage")
-            ui.tab("Assistant", icon="forum")
-            ui.tab("AI & Help", icon="smart_toy")
+            # the tools (top right menu) show a tab only while they are open
+            self.tool_tabs = {name: ui.tab(name, label=label, icon=icon) for name, label, icon in TOOLS}
+        for tab in self.tool_tabs.values():
+            tab.set_visibility(False)
         with ui.tab_panels(self.tabs, value="Request").classes("w-full bg-transparent") \
                 .props("keep-alive animated=false"):
             with ui.tab_panel("Request").classes("p-0 pt-2"):
@@ -622,6 +657,10 @@ class ClientPage:
                 self.build_assistant_panel()
             with ui.tab_panel("AI & Help").classes("p-0 pt-2"):
                 self.build_ai_panel()
+            with ui.tab_panel("Collection Tester").classes("p-0 pt-2"):
+                self.build_tester_panel()
+            with ui.tab_panel("Collection Cleaner").classes("p-0 pt-2"):
+                self.build_cleaner_panel()
 
         ui.timer(0.5, self.poll_runner)
         if self.team_enabled:
@@ -634,6 +673,255 @@ class ClientPage:
             ui.notify("Some files could not be loaded: " + "; ".join(WS.store.load_errors), type="warning",
                       multi_line=True, timeout=10000)
         self.load_request(self.current, None)
+
+    # ================================================================== tools menu
+    def version_text(self) -> str:
+        when = updater.last_updated()
+        stamp = time.strftime("%b %d, %Y %I:%M %p", time.localtime(when)).replace(" 0", " ") if when else ""
+        return f"v{__version__}" + (f" · updated {stamp}" if stamp else "")
+
+    def on_tab_change(self, e) -> None:
+        for name, tab in self.tool_tabs.items():
+            tab.set_visibility(name == e.value)
+
+    # ------------------------------------------------------------ collection tester
+    def build_tester_panel(self) -> None:
+        ui.markdown("Checks a collection's request files, then sends its **GET requests** with the environment "
+                    "picked at the top, signing in the same way the Request tab does. Requests that can change "
+                    "data (POST, PUT, DELETE, or marked *Changes data!*) are never sent. Responses aren't kept.") \
+            .classes("text-sm text-grey-8")
+        with ui.row().classes("w-full items-end gap-2"):
+            self.test_collection = ui.select({c.id: c.name for c in WS.collections}, label="Collection",
+                                             on_change=lambda: self.refresh_test_folders()) \
+                .props("outlined dense").classes("w-72")
+            self.test_folder = ui.select({"": "(whole collection)"}, value="", label="Folder") \
+                .props("outlined dense").classes("w-72")
+            ui.button("Check files", icon="rule", on_click=self.check_files).props("outline no-caps") \
+                .tooltip("Look for problems in the request files without sending anything")
+            self.test_btn = ui.button("Run test", icon="play_arrow", on_click=self.start_test) \
+                .props("no-caps unelevated")
+            self.test_stop = ui.button("Stop", icon="stop", on_click=self.stop_test) \
+                .props("no-caps color=red outline")
+            self.test_stop.set_visibility(False)
+        with ui.row().classes("w-full items-center mt-2"):
+            self.test_label = ui.label("").classes("text-sm")
+            ui.space()
+            self.test_only_problems = ui.switch("Show problems only", on_change=lambda: self.render_tests(True))
+        self.test_progress = ui.linear_progress(value=0, show_value=False).classes("w-full")
+        self.test_progress.set_visibility(False)
+        self.test_table = ui.table(rows=[], columns=[
+            {"name": "result", "label": "Result", "field": "result", "align": "left", "sortable": True},
+            {"name": "request", "label": "Request (click to open it)", "field": "request", "align": "left",
+             "sortable": True, "style": "max-width: 360px; white-space: normal"},
+            {"name": "method", "label": "Method", "field": "method", "align": "left"},
+            {"name": "status", "label": "Status", "field": "status", "align": "left", "sortable": True},
+            {"name": "message", "label": "What happened", "field": "message", "align": "left",
+             "style": "max-width: 560px; white-space: normal; word-break: break-word"},
+        ], row_key="n", pagination=50).props("dense flat bordered").classes("w-full")
+        self.test_table.add_slot("body-cell-result", """
+            <q-td :props="props"><q-badge :label="props.value" :color="{Works: 'green', Check: 'orange',
+                Broken: 'red', 'Not sent': 'grey'}[props.value] || 'grey'"/></q-td>
+        """)
+        self.test_table.on("rowClick", self.on_test_click)
+
+    def refresh_test_folders(self) -> None:
+        c = WS.collection_by_id(self.test_collection.value)
+        opts = {"": "(whole collection)"}
+        if c:
+            opts.update({f.id: " / ".join(trail) for trail, f in c.folders()})
+        self.test_folder.options = opts
+        if self.test_folder.value not in opts:
+            self.test_folder.value = ""
+        self.test_folder.update()
+
+    def _test_collection(self) -> Collection | None:
+        c = WS.collection_by_id(self.test_collection.value)
+        if c is None:
+            ui.notify("Pick a collection first", type="warning")
+        return c
+
+    async def check_files(self) -> None:
+        c = self._test_collection()
+        if c is None:
+            return
+        if c.path is not None and c.path.is_dir():
+            found = await run.io_bound(tester.check_path, c.path)
+        else:
+            found = tester.check_collection(c)
+        self.test_findings, self.test_results, self._test_total = found, [], 0
+        self.render_tests(True)
+        if not found:
+            ui.notify(f"No problems found in the files of {c.name}", type="positive")
+
+    async def start_test(self) -> None:
+        c = self._test_collection()
+        if c is None or self.testing:
+            return
+        reqs = cleaner.requests_in(c, self.test_folder.value or None)
+        if not reqs:
+            ui.notify("No requests to test there", type="warning")
+            return
+        env = self.env()
+        if env is None and not await self.confirm(
+                "No environment picked",
+                "Pick the environment at the top first: it has the server address and the keys. Without one, "
+                "requests that need `{{variables}}` aren't sent.", "Test anyway"):
+            return
+        self.test_findings, self.test_results = [], []
+        self._test_total, self.testing = len(reqs), True
+        self.test_cancel = threading.Event()
+        self.test_btn.set_visibility(False)
+        self.test_stop.set_visibility(True)
+        self.test_progress.set_visibility(True)
+        try:
+            await run.io_bound(tester.run_tests, c, reqs, env, WS.settings, self.test_results.append,
+                               self.test_cancel)
+        finally:
+            self.testing = False
+            self.test_btn.set_visibility(True)
+            self.test_stop.set_visibility(False)
+            self.test_progress.set_visibility(False)
+            self.render_tests(True)
+        ui.notify("Test finished: " + tester.summary(self.test_results), timeout=4000)
+
+    def stop_test(self) -> None:
+        if self.test_cancel:
+            self.test_cancel.set()
+
+    def render_tests(self, force: bool = False) -> None:
+        n = len(self.test_results) + len(self.test_findings)
+        if n == self._shown_tests and not force:
+            return
+        self._shown_tests = n
+        rows = []
+        for f in self.test_findings:
+            rows.append({"result": "Broken" if f.level == "error" else "Check", "outcome": f.level,
+                         "request": f.where, "method": "", "status": "", "message": f.message,
+                         "id": f.request_id})
+        rows += [r.as_row() for r in self.test_results]
+        for i, row in enumerate(rows):
+            row["n"] = i
+        if self.test_only_problems.value:
+            rows = [r for r in rows if r["outcome"] not in (tester.PASS, tester.SKIP)]
+        self.test_table.rows = rows
+        self.test_table.update()
+        if self.test_findings:
+            errors = sum(1 for f in self.test_findings if f.level == "error")
+            self.test_label.text = (f"File check: {errors} to fix, {len(self.test_findings) - errors} to check")
+        elif self._test_total:
+            done = len(self.test_results)
+            self.test_progress.value = done / self._test_total
+            self.test_label.text = (f"{'Testing' if self.testing else 'Done'}: {done} of {self._test_total} · "
+                                    + tester.summary(self.test_results))
+        else:
+            self.test_label.text = ""
+
+    async def on_test_click(self, e) -> None:
+        try:
+            rid = e.args[1]["id"]
+        except (IndexError, KeyError, TypeError):
+            return
+        c = WS.collection_by_id(self.test_collection.value)
+        r = c.find_request(rid) if c and rid else None
+        if r is not None:
+            await self.open_request(c, r)
+
+    # ------------------------------------------------------------ collection cleaner
+    def build_cleaner_panel(self) -> None:
+        ui.markdown("Finds ids and server addresses typed straight into request URLs, like `building/12345678`, "
+                    "and swaps in a `{{variable}}`, like `building/{{school_id}}`, so the request works in every "
+                    "district. Pick an environment at the top first: its values help name the variables.") \
+            .classes("text-sm text-grey-8")
+        with ui.row().classes("w-full items-end gap-2"):
+            self.clean_collection = ui.select({c.id: c.name for c in WS.collections}, label="Collection") \
+                .props("outlined dense").classes("w-72")
+            ui.button("Scan", icon="search", on_click=self.scan_collection).props("no-caps unelevated")
+        self.clean_box = ui.column().classes("w-full gap-1 mt-2")
+
+    def scan_collection(self) -> None:
+        c = WS.collection_by_id(self.clean_collection.value)
+        if c is None:
+            ui.notify("Pick a collection first", type="warning")
+            return
+        env = self.env()
+        self.clean_fixes = cleaner.find_fixes(c, env, WS.collections)
+        self.clean_checks = []
+        self.clean_box.clear()
+        with self.clean_box:
+            if not self.clean_fixes:
+                with ui.row().classes("items-center gap-2"):
+                    ui.icon("check_circle", color="green-7")
+                    ui.label(f"Nothing to clean in {c.name}: no ids typed into the URLs.")
+                return
+            ui.label(f"Found {len(self.clean_fixes)}. Untick anything to leave as it is, and change a variable "
+                     "name if you like, then click Apply.").classes("text-sm")
+            with ui.row().classes("gap-1"):
+                ui.button("Tick all", on_click=lambda: [cb.set_value(True) for cb in self.clean_checks]) \
+                    .props("flat dense no-caps")
+                ui.button("Untick all", on_click=lambda: [cb.set_value(False) for cb in self.clean_checks]) \
+                    .props("flat dense no-caps")
+            with ui.grid(columns="auto minmax(200px, 2fr) auto auto auto minmax(160px, 1fr)") \
+                    .classes("w-full items-center gap-x-3 gap-y-1 text-sm"):
+                for h in ("", "Request", "Where", "Now", "", "Use"):
+                    ui.label(h).classes("font-semibold text-grey-7")
+                for f in self.clean_fixes:
+                    self.clean_checks.append(ui.checkbox(value=True).props("dense"))
+                    ui.label(f.label).classes("break-words")
+                    ui.label(f.what).classes("text-grey-7")
+                    ui.label(f.value).classes("font-mono break-all")
+                    ui.icon("arrow_forward", size="xs", color="grey-6")
+                    ui.input(value=f.var, on_change=lambda e, f=f: setattr(f, "var", e.value)) \
+                        .props('dense outlined prefix="{{" suffix="}}"').classes("w-full")
+            self.clean_add_env = None
+            if env is not None:
+                self.clean_add_env = ui.switch(f"Also put the old values into the environment \"{env.name}\" "
+                                               "(only names it doesn't have yet)", value=True).classes("mt-2")
+            ui.label("If two requests had different ids and now use the same variable, both use the one in your "
+                     "environment.").classes("text-xs text-grey-7")
+            with ui.row().classes("w-full justify-end"):
+                ui.button("Apply", icon="cleaning_services", on_click=self.apply_clean).props("no-caps unelevated")
+
+    async def apply_clean(self) -> None:
+        c = WS.collection_by_id(self.clean_collection.value)
+        chosen = [f for f, cb in zip(self.clean_fixes, self.clean_checks) if cb.value]
+        if c is None or not chosen:
+            ui.notify("Nothing ticked", type="warning")
+            return
+        if self.dirty and self.current_cid == c.id and any(f.request_id == self.current.id for f in chosen):
+            ui.notify(f"Save or discard your changes to {self.current.name} first", type="warning")
+            return
+        count = len({f.request_id for f in chosen})
+        if not await self.confirm(f"Change {count} request{'s' if count != 1 else ''}?",
+                                  "The request files in this collection change on this computer. Share them the "
+                                  "usual way (commit and push in GitHub Desktop).", "Apply"):
+            return
+        changed = cleaner.apply_fixes(c, chosen)
+        WS.save_collection(c)
+        env, added = self.env(), []
+        if env is not None and self.clean_add_env is not None and self.clean_add_env.value:
+            have = {kv.key for kv in env.variables}
+            for f in chosen:
+                var = cleaner.clean_var(f.var)
+                if f.kind != "host" and var and var not in have:
+                    kv = KV(key=var, value=f.value)
+                    env.variables.append(kv)
+                    if self.env_edit is not None and self.env_edit.id == env.id:
+                        self.env_edit.variables.append(copy.copy(kv))  # keep it when the open editor saves
+                    have.add(var)
+                    added.append(var)
+            if added:
+                WS.save_environment(env)
+                self.render_env_list.refresh()
+        self.render_tree.refresh()
+        self.refresh_request_options()
+        r = c.find_request(self.current.id) if self.current_cid == c.id else None
+        if r is not None and not self.dirty:
+            self.load_request(r.clone(), c.id)
+        self.update_var_warning()
+        ui.notify(f"Changed {len(changed)} request(s)"
+                  + (f". Added to {env.name}: {', '.join(added)}" if added else ""), type="positive",
+                  multi_line=True, timeout=5000)
+        self.scan_collection()
 
     # ================================================================== theme
     def cm_theme(self) -> str:
@@ -1778,10 +2066,16 @@ class ClientPage:
         self.refresh_collection_options()
 
     def refresh_collection_options(self) -> None:
-        self.run_collection.options = {c.id: c.name for c in WS.collections}
-        if self.run_collection.value not in self.run_collection.options:
-            self.run_collection.value = None
-        self.run_collection.update()
+        for name in ("run_collection", "test_collection", "clean_collection"):
+            sel = getattr(self, name, None)  # the tool panels are built after the Bulk Runner
+            if sel is None:
+                continue
+            sel.options = {c.id: c.name for c in WS.collections}
+            if sel.value not in sel.options:
+                sel.value = None
+            sel.update()
+        if getattr(self, "test_folder", None) is not None:
+            self.refresh_test_folders()
         self.refresh_request_options()
 
     def refresh_request_options(self) -> None:
@@ -1910,6 +2204,8 @@ class ClientPage:
     def poll_runner(self) -> None:
         if self.running:
             self._render_results()
+        if self.testing:
+            self.render_tests()
 
     def _render_results(self, force: bool = False) -> None:
         n = len(self.run_results)
@@ -2510,7 +2806,7 @@ class ClientPage:
         if kb.needs_rebuild:
             ui.label(f"Documents were indexed with '{kb.index_model}'. Rebuild to use "
                      f"'{WS.settings.ollama_embed_model}'.").classes("text-xs text-orange-9")
-        ui.label("Safety switches on the AI & Help tab apply here too (read-only by default).") \
+        ui.label("Safety switches under Tools > AI setup & Help apply here too (read-only by default).") \
             .classes("text-xs text-grey-7")
 
     def ollama_is_local(self) -> bool:

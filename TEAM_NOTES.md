@@ -15,7 +15,7 @@ The app replaces Postman for T2 support. It sends Schoology and OneRoster (1.1 a
   - **Copy for ticket.**
   - **Error tips.**
   - **Recent lookups.**
-  - **Database tab.**
+  - **Tools menu** (top right): AI Assistant, Collection Tester, Collection Cleaner, Database.
   - **Optional local AI helper.**
 
 Safety comes first. Keys are hidden on screen and kept in the computer's keychain. They're blanked out of anything copied, saved, logged or sent to the AI.
@@ -71,7 +71,9 @@ All the Python is in the `restclient` folder. Each file does one job, and `ui.py
 | `redact.py` | Blanks out keys and tokens in anything copied, saved, logged or sent to the AI |
 | `support.py` | Error tips, Copy for ticket, connection test, recent lookups |
 | `updater.py` | Check for updates |
-| `launcher.py` | The Database tab |
+| `launcher.py` | Database (Tools menu) |
+| `tester.py` | Collection Tester: checks request files, and sends the GET requests to see which work |
+| `cleaner.py` | Collection Cleaner: swaps ids typed into URLs for `{{variables}}` |
 | `assistant.py`, `knowledge.py`, `ollama.py`, `ollama_service.py` | The optional local AI helper |
 | `mcp_server.py`, `copilot_setup.py` | Let an AI tool (such as Copilot) use the app's requests |
 | `cli.py` | Runs requests from a terminal |
@@ -119,6 +121,8 @@ Request changes are shared through the work repo on GitHub.
 3. Click **Fetch origin** / **Pull origin** to get your teammates' changes.
 4. Keys never go into request files, and neither does personal data typed into a request body.
 
+To add a new collection, put its folder in `collections/` (or use the sidebar **Import** button for a Postman file), click Reload, then run **Tools → Collection Cleaner** and **Tools → Collection Tester** on it before you commit. No code changes are needed.
+
 Changes to the app's code come through the separate **Update available** button. Your unshared request edits never block it.
 
 You can also use git directly: `git add collections`, `git commit`, `git pull --rebase`, `git push`. A pull request works too, if you'd rather review changes first.
@@ -148,6 +152,8 @@ Code changes reach everyone through GitHub. Git copies show **Update available**
 - A git copy checks the repo it was cloned from. When new app code is there, **Update available** pulls it. Restart the app afterwards.
 - The stand-alone app checks the repo's Releases page. If the repo is private, it tells you to ask the app admin instead.
 - Request changes from teammates come in when you pull in GitHub Desktop.
+- The top left of the app shows the version (for example v1.2.0) and when that copy last got new code.
+- Every code change raises the version: the last number for a fix (1.2.0 to 1.2.1), the middle one for a new feature (1.2.1 to 1.3.0), the first for a big change (2.0.0).
 
 **Builds** (the stand-alone app, which doesn't need Python)
 - On GitHub:
@@ -158,7 +164,7 @@ Code changes reach everyone through GitHub. Git copies show **Update available**
 - Your company may have turned off GitHub Actions for the org. If the Actions tab is missing, ask the GitHub admin.
 
 **Tests**
-- `tests/` holds about 100 automatic checks. They use a fake API and a fake GitHub, so they never touch real data.
+- `tests/` holds about 130 automatic checks, including one that checks every collection in `collections/`. They use a fake API and a fake GitHub, so they never touch real data.
 - Run them before you share a code change: `.venv\Scripts\python -m pytest` on Windows, `.venv/bin/python -m pytest` on Mac.
 
 ## Common questions

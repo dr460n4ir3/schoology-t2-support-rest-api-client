@@ -104,6 +104,27 @@ def source_folder() -> Path | None:
     return root if (root / ".git").exists() else None
 
 
+def last_updated(folder: Path | None = None) -> float | None:
+    """When this copy last got new code (a pull or merge; the time of the clone before the first one), as a Unix
+    time. Read from git's own log of the copy, so it is right whether the code came in through Update available,
+    GitHub Desktop or a git command. None when this isn't a git copy."""
+    folder = folder or source_folder()
+    log = folder / ".git" / "logs" / "HEAD" if folder else None
+    if log is None or not log.is_file():
+        return None
+    try:
+        lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+    when = None
+    for line in lines:
+        head, _, message = line.partition("\t")
+        m = re.search(r" (\d{9,}) [+-]\d{4}$", head)
+        if m and message.startswith(("pull", "merge", "clone", "rebase", "reset")):
+            when = float(m.group(1))
+    return when
+
+
 def git_exe() -> str | None:
     return shutil.which("git") or next((p for p in ("/usr/bin/git", "/opt/homebrew/bin/git", "/usr/local/bin/git")
                                         if Path(p).exists()), None)

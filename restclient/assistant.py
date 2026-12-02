@@ -52,12 +52,19 @@ APP_GUIDE = """- Pick the district/SIS in the Environment box (top right). Each 
   Credential Manager, not in the files.
 - Collections: + creates one, the upload button imports Postman collections/environments, refresh reloads
   files changed by teammates. Right-click style "..." menus rename, duplicate or delete.
-- Database tab: Sign in runs the team's sign-in commands (set under Setup), then click a database to open it
+- Tools menu (top right) holds AI Assistant, Collection Tester, Collection Cleaner, Database and
+  AI setup & Help.
+- Collection Tester (Tools): pick a collection, "Check files" finds broken files, saved keys and ids typed
+  into URLs; "Run test" sends its GET requests with the chosen environment and shows Works / Check /
+  Broken / Not sent. Requests that change data are never sent.
+- Collection Cleaner (Tools): "Scan" finds ids typed into URLs (building/12345678) and swaps in
+  {{variables}} (building/{{school_id}}) after you click Apply.
+- Database (Tools): Sign in runs the team's sign-in commands (set under Setup), then click a database to open it
   in the database app (e.g. Sequel Ace). To ask the AI about a query result: export it from the database
-  app as CSV, then click the paperclip in the Assistant tab and attach it (it stays on this computer).
-- Assistant tab (this chat): add runbooks/KB articles under Knowledge base so answers can cite them.
+  app as CSV, then click the paperclip in the AI Assistant and attach it (it stays on this computer).
+- AI Assistant (this chat): add runbooks/KB articles under Knowledge base so answers can cite them.
   Start/Stop turns the local AI on and off; Stop frees memory.
-- AI & Help tab: safety switches (the AI is read-only unless "Allow AI to change data" is on) and
+- AI setup & Help (Tools menu, or the ? button): safety switches (the AI is read-only unless "Allow AI to change data" is on) and
   "Set up Copilot for me" for VS Code.
 - Settings (gear icon): folders (e.g. collections on a shared drive), timeout, certificate options,
   keychain on/off, and "Check for updates" (updates the app from GitHub and restarts it).
@@ -306,7 +313,7 @@ class Assistant:
     def system_prompt(self) -> str:
         ws = Workspace(seed=False)
         safety = ("- Read-only mode: only GET requests are allowed. If the user asks to change data, explain "
-                  "that an admin must enable 'Allow AI to change data' on the AI & Help tab, or they can run "
+                  "that an admin must enable 'Allow AI to change data' under Tools > AI setup & Help, or they can run "
                   "the request themselves in the app."
                   if not self.settings.mcp_allow_write_methods else
                   "- Write requests (POST/PUT/PATCH/DELETE) are allowed. ALWAYS call preview_request and get "

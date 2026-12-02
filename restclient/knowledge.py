@@ -281,7 +281,7 @@ class KnowledgeBase:
             return []
         if self.needs_rebuild:
             raise OllamaError(f"The knowledge base was built with '{self.index_model}', not '{self.embed_model}'. "
-                              "Open the Assistant tab and click Rebuild.")
+                              "Open Tools > AI Assistant and click Rebuild.")
         _, query_prefix = _prefixes(self.embed_model)
         q = _normalise(self.client.embed(self.embed_model, [query_prefix + query])[0])
         with self.lock:

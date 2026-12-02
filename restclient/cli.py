@@ -1,6 +1,7 @@
 """Command-line access for admins / scheduled jobs.
 
   python -m restclient.cli list
+  python -m restclient.cli check        (problems in the collection files; exit code 1 if any must be fixed)
   python -m restclient.cli send "Schoology API" "Users/Get user" --env "Schoology - Example District" --var user_id=123
   python -m restclient.cli run "OneRoster 1.1" "Find user by identifier" --csv ids.csv --env "PS ..." --expect 200
 """
@@ -10,7 +11,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from . import engine, runner
+from . import engine, runner, tester
 from .workspace import Workspace
 
 
@@ -27,6 +28,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     sub.add_parser("list", help="list collections, requests and environments")
+    sub.add_parser("check", help="check the collection files (no requests are sent)")
 
     s = sub.add_parser("send", help="send one saved request")
     s.add_argument("collection")
@@ -58,6 +60,14 @@ def main(argv: list[str] | None = None) -> int:
         for e in ws.environments:
             print(f"   {e.name}")
         return 0
+
+    if args.cmd == "check":
+        found = tester.check_folder(ws.settings.collections_path)
+        for f in found:
+            print(f"{f.level.upper():8} {f.collection} / {f.where}: {f.message}")
+        errors = sum(1 for f in found if f.level == "error")
+        print(f"\n{errors} to fix, {len(found) - errors} to check.", file=sys.stderr)
+        return 1 if errors else 0
 
     c = ws.collection(args.collection)
     env = ws.environment(args.env)

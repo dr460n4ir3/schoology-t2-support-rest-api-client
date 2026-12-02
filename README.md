@@ -29,6 +29,8 @@ A lightweight Postman replacement for the PS SYG Support team. Written in Python
      **System Settings → Privacy & Security**, scroll down to *"Launch API Client.command was blocked"*
      and click **Open Anyway** (enter your Mac password), then **Open Anyway** again. You only do this
      once. A Terminal window appears; you can close it once the browser opens.
+   The top left shows the app's version and when your copy last got new code, e.g.
+   *v1.2.0 · updated Dec 2, 2026 3:42 PM*.
 2. **Pick an environment** at the top right (the district / SIS you are working on).
    Edit it on the **Environments** tab: paste the API keys and fill in IDs. Click **Test connection** to check
    the keys work (the signal icon above the list tests every environment at once). Keys and secrets are kept in
@@ -46,7 +48,7 @@ A lightweight Postman replacement for the PS SYG Support team. Written in Python
    (e.g. a `user_id` column), click **Preview first row**, then **Run**. Results are saved
    automatically. Click any row to see the full response.
    - Runs that change data (PUT/POST/DELETE) ask for confirmation first. Try 1–2 rows first!
-5. **Assistant** tab (optional, free, runs on your computer): ask questions in plain English, e.g.
+5. **Tools → AI Assistant** (optional, free, runs on your computer): ask questions in plain English, e.g.
    *"Look up Schoology user 12345 and list their sections"* or *"What do our docs say about SYG-ROSTER-409?"*.
    It searches documents you add (PDF/Word/text) and calls the API with your saved requests.
    First time: double-click **`Install Local AI (optional).bat`** (Mac: **`.command`**). It downloads
@@ -55,15 +57,31 @@ A lightweight Postman replacement for the PS SYG Support team. Written in Python
      the 📎 next to the chat box and pick the file. It's read into memory only and never leaves your computer.
      The app counts blanks and values for the AI, so "how many…" questions get exact numbers. Small models do
      best with one question at a time.
-6. **Database** tab (optional): one-click sign-in and a list of your database connection files.
+6. **Tools → Database** (optional): one-click sign-in and a list of your database connection files.
    Under **Setup**, type the commands you normally run in Terminal to sign in (one per line), the folder
    they run in, and the folder where the sign-in puts one connection file per database. Then click
    **Sign in** (a browser window may open to sign in) and click a database to open it in your
    database app (e.g. Sequel Ace). These settings stay on your computer.
-7. **Updates**: when a new version is on GitHub, a green **Update available** button appears at the top.
+7. **Tools → Collection Tester**: checks that a collection's requests work.
+   - Pick the environment at the top, then the collection (and a folder, if you like).
+   - **Check files** looks for problems without sending anything: files that won't load, a key or personal
+     data saved in a file, empty URLs, broken JSON bodies and ids typed into URLs.
+   - **Run test** sends each GET request with that environment, signing in the same way the Request tab
+     does (OAuth, tokens, keys). Each one shows **Works**, **Check** (e.g. 404: the id may not exist in
+     that district), **Broken** (e.g. 401: the keys were refused) or **Not sent**.
+   - Requests that can change data (POST, PUT, DELETE, or marked *Changes data!*) are never sent. Neither
+     are requests whose `{{variables}}` or keys the environment doesn't have: it says which ones to add.
+   - If sign-in is refused 3 times in a row, it stops sending, so the account isn't locked out.
+   - Click a row to open that request.
+8. **Tools → Collection Cleaner**: finds ids and server addresses typed straight into URLs, like
+   `building/12345678`, and swaps in a variable, like `building/{{school_id}}`. Pick the environment at the
+   top first, then the collection, and click **Scan**. Untick anything to leave alone, change a variable
+   name if you like, and click **Apply**. It can also put the old values into your environment, so the
+   requests keep working. Then commit and push the changed files as usual.
+9. **Updates**: when a new version is on GitHub, a green **Update available** button appears at the top.
    Click it, then **Update now** and **Restart now**. You can also check under **Settings (⚙) → Check for
    updates**.
-8. **Personal data** (names, emails, birth dates, phones, addresses) shows in responses, and **Copy for
+10. **Personal data** (names, emails, birth dates, phones, addresses) shows in responses, and **Copy for
    ticket**, **Copy** and **Download** include it, for internal tickets. You are responsible for protecting
    it. A red line under the response says when it's showing, and copying or downloading it shows a warning.
    - Turn it off in **Settings (⚙) → Personal data**: then it's hidden until you click **Show personal
@@ -73,7 +91,7 @@ A lightweight Postman replacement for the PS SYG Support team. Written in Python
    - Keys and secrets are always hidden, and nothing personal is sent to the AI.
    - Personal data typed into a request body is never saved into the request file: the file keeps the
      body with those values blank, and your copy stays encrypted on your computer.
-9. Close the browser tab when you're done. The ⏻ button (top right) fully stops the app.
+11. Close the browser tab when you're done. The ⏻ button (top right) fully stops the app.
 
 Requests live in the project folder's `collections` folder, one file per request (see *Team collections*
 below). Everything personal is in `C:\Users\<you>\SchoologyAPIClient` on Windows or
@@ -158,6 +176,15 @@ Only `name`, `method` and `url` are required. Optional fields: `description`, `p
 entry still shows up (after the listed items, A-Z). A deleted file just disappears. If a file has a typo, the
 app skips that one file and says which one.
 
+**Adding a new collection** (no code changes):
+1. Put the collection's folder in `collections/` (a folder with a `_collection.json`, laid out as above), or
+   click **Import** (sidebar) and pick a Postman collection: it's saved into `collections/` for you.
+2. Restart the app or click ↻ (Reload from disk) in the sidebar. It shows up in the tree.
+3. **Tools → Collection Cleaner**: swap any typed-in ids for `{{variables}}`.
+4. **Tools → Collection Tester**: **Check files**, then **Run test** with an environment.
+5. Commit and push the new folder. The automatic tests on GitHub check every collection, so one with a
+   real key or a file that won't load fails the check before anyone pulls it.
+
 **Working together**:
 - Edit requests in the app (click **Save**) or on GitHub, then commit and push `collections/` with GitHub
   Desktop or git (`git add collections`, `git commit`, `git pull --rebase`, `git push`). Pull requests work
@@ -200,12 +227,12 @@ On a Mac use `.venv/bin/python` instead of `.venv\Scripts\python`.
 The MCP server (`restclient/mcp_server.py`) exposes these tools: `list_collections`, `list_requests`,
 `list_environments`, `preview_request`, `send_saved_request`, `run_bulk`, `create_request`, and
 `send_http_request` (ad-hoc, off by default), and `search_knowledge_base` (needs the local AI). It reads the same collections/environments as the app.
-The **AI & Help** tab shows ready-to-copy config with the right paths for that PC.
+**Tools → AI setup & Help** (or the ? button) shows ready-to-copy config with the right paths for that PC.
 
-- **GitHub Copilot (VS Code, Agent mode)**: on the **AI & Help** tab, click **Set up Copilot for me**, then
+- **GitHub Copilot (VS Code, Agent mode)**: on **Tools → AI setup & Help**, click **Set up Copilot for me**, then
   quit and reopen VS Code. That adds the server to the "Copilot global" file `~/.copilot/mcp-config.json`
   (Windows: `%USERPROFILE%\.copilot\mcp-config.json`), keeping any other servers in it and backing up the old
-  file. To do it by hand: in VS Code **File → New Text File**, paste the box from the AI & Help tab (paths
+  file. To do it by hand: in VS Code **File → New Text File**, paste the box from the AI setup & Help page (paths
   already filled in), and save it at that path (Mac Save box: **⌘ Shift G**, `~/.copilot`). Then open Copilot
   Chat, switch to **Agent** mode and ask *"Which collections and environments do I have?"*.
   ```json
@@ -213,7 +240,7 @@ The **AI & Help** tab shows ready-to-copy config with the right paths for that P
     "args": ["-m", "restclient.mcp_server"], "env": {"PYTHONPATH": "/path/to/repo"}, "tools": ["*"]}}}
   ```
   Older VS Code versions don't have the Copilot global file: use **⌘/Ctrl Shift P** →
-  `>MCP: Open User Configuration` and the "Older VS Code" box on the AI & Help tab (`"servers"` format).
+  `>MCP: Open User Configuration` and the "Older VS Code" box on the AI setup & Help page (`"servers"` format).
   This repo also includes `.vscode/mcp.json` for when the repo folder itself is open in VS Code.
 - **mcpo → Open WebUI (or any chatbot that supports OpenAPI tools)**:
   ```bat
@@ -224,7 +251,7 @@ The **AI & Help** tab shows ready-to-copy config with the right paths for that P
   environment (`uvx`/`pipx`), so it doesn't need to share this app's `.venv`.
 - **Claude Desktop / Cursor / others**: command = the `.venv` python, args = `-m restclient.mcp_server`.
 
-**Safety defaults** (AI & Help tab, or `settings.json`):
+**Safety defaults** (AI setup & Help page, or `settings.json`):
 | Setting | Default | Meaning |
 |---|---|---|
 | `mcp_allow_write_methods` | `false` | AI may only send GET/HEAD/OPTIONS |
@@ -235,7 +262,7 @@ Secret environment values are never returned to the AI. Note that when the AI se
 response itself (e.g. student records) goes to the AI service your company uses, so follow your data policy.
 
 ### Local AI assistant (Ollama, optional)
-The **Assistant** tab is a chat that runs on [Ollama](https://ollama.com) on the same computer, so questions,
+**Tools → AI Assistant** is a chat that runs on [Ollama](https://ollama.com) on the same computer, so questions,
 documents and API responses never leave the PC. It is the "RAG + API calls in one tool" option:
 - **Knowledge base**: upload PDF / Word / text / Markdown / HTML. The files are chunked and embedded with
   `nomic-embed-text`, then stored in `~/SchoologyAPIClient/knowledge` (`knowledge_dir` can point at a shared
@@ -248,7 +275,7 @@ documents and API responses never leave the PC. It is the "RAG + API calls in on
   They install Ollama, pick a chat model, pull `nomic-embed-text` and save the choice in settings:
   `llama3.1:8b` on Apple-chip Macs / Linux with 16 GB+ or Windows PCs with an NVIDIA card, otherwise
   `qwen2.5:3b` (Intel Macs and laptops without a graphics card run models on the CPU, where an 8B model
-  takes minutes per answer). Models can also be switched and downloaded from the Assistant tab, and
+  takes minutes per answer). Models can also be switched and downloaded from the AI Assistant, and
   Ollama can be started/stopped there (Stop frees its memory).
 - **Model choice**: on our test set (user lookups, follow-ups, a runbook question, a missing user, app
   how-tos, "what do I have") `qwen2.5:3b` and `llama3.1:8b` both answer 7/7; `llama3.2:3b` invents API data,
@@ -259,7 +286,7 @@ documents and API responses never leave the PC. It is the "RAG + API calls in on
   (`restclient/ollama.py`, `knowledge.py`, `assistant.py`). The tools also appear in MCP as
   `search_knowledge_base`, so Copilot can use the knowledge base too.
 
-### Database tab (sign-in launcher)
+### Database (Tools menu, sign-in launcher)
 A generic launcher for "run our sign-in scripts, then open a connection file" workflows; the app has no
 knowledge of any company tool, and nothing about one belongs in this repo.
 - `db_signin_commands` run one at a time in `db_tool_folder` (added to `PATH`, with `bin/`), in the
@@ -290,7 +317,7 @@ knowledge of any company tool, and nothing about one belongs in this repo.
 ### Settings (`~/SchoologyAPIClient/settings.json`)
 `collections_dir`, `environments_dir`, `results_dir`, `timeout_seconds`, `verify_ssl`,
 `use_system_certificates` (uses the Windows certificate store / macOS Keychain via `truststore`; needed
-behind corporate SSL inspection), `port` (default 8765), `use_keychain` (default on), plus the MCP switches, Ollama and Database tab
+behind corporate SSL inspection), `port` (default 8765), `use_keychain` (default on), plus the MCP switches, Ollama and Database
 settings above (`db_*`, blank by default).
 
 ### Project layout
@@ -310,12 +337,14 @@ restclient/
   collection_files.py     collections on disk: a folder per collection, a file per request
   team.py                 sharing collection changes with git from the app (off by default)
   postman.py              Postman import/export
-  launcher.py             Database tab: run sign-in commands, list/open connection files
+  launcher.py             Database: run sign-in commands, list/open connection files
+  tester.py               Collection Tester: file checks, and sends the GET requests with an environment
+  cleaner.py              Collection Cleaner: swaps ids typed into URLs for {{variables}}
   secret_store.py         keys/secrets in the Mac Keychain / Windows Credential Manager
   redact.py               hides keys, secrets and tokens in anything copied, saved, logged or sent to the AI
   support.py              error tips, copy for ticket, connection test, recent lookups, data attachments
   updater.py              "Check for updates" (git pull, or GitHub Releases for the stand-alone app)
-  copilot_setup.py        writes the Copilot global MCP file (AI & Help tab button)
+  copilot_setup.py        writes the Copilot global MCP file (AI setup & Help button)
   ui.py                   NiceGUI interface
   mcp_server.py           AI tools (MCP)
   cli.py                  command line
@@ -323,7 +352,8 @@ collections/              the team's shared requests (one file each), edited in 
 examples/                 example environments, sample CSVs
 tests/test_core.py        tests against a local mock API (OAuth1/2, paging, runner, Postman)
 tests/test_assistant.py   local AI assistant + knowledge base (fake Ollama)
-tests/test_launcher.py    Database tab command runner and connection list
+tests/test_launcher.py    Database command runner and connection list
+tests/test_collection_tools.py  Collection Tester and Cleaner; checks every collection in collections/
 tests/test_support.py     keychain, redaction, tips, ticket text, connection test, recent, updates, streaming
 tests/test_team.py        one-file-per-request format, sharing between two clones, clashes, undo
 .github/workflows/build.yml  tests on every push; Windows + Mac builds and a Release for each v* tag
@@ -332,7 +362,14 @@ tests/test_team.py        one-file-per-request format, sharing between two clone
 ### Tests
 ```bat
 .venv\Scripts\python -m pytest -q        # Mac: .venv/bin/python -m pytest -q
+.venv\Scripts\python -m restclient.cli check   # just the collection file check
 ```
+
+### Version numbers
+The version is `__version__` in `restclient/__init__.py`, shown at the top left of the app. Raise it with
+every code change: the last number for a fix (1.2.0 → 1.2.1), the middle one for a new feature
+(1.2.1 → 1.3.0), the first for a big change (1.3.0 → 2.0.0). Request changes in `collections/` don't change
+it.
 
 ### Notes on the starter content
 - **Schoology**: two-legged OAuth 1.0 with the consumer key/secret from `https://<district>.schoology.com/api`.
