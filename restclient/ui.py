@@ -25,7 +25,7 @@ from nicegui import app, run, ui
 from . import APP_BYLINE, APP_NAME, __version__, cleaner, copilot_setup, engine, launcher, local_data, postman, \
     privacy, redact, runner, secret_store, support, team, tester, updater, vault
 from .assistant import MAX_TOOL_ROUNDS, Assistant, strip_thinking
-from .config import app_home, load_settings, save_settings
+from .config import app_home, load_settings, resource_dir, save_settings
 from .knowledge import SUPPORTED as KB_TYPES, open_kb
 from . import ollama_service
 from .ollama import DOWNLOAD_URL as OLLAMA_DOWNLOAD_URL, Ollama, OllamaError
@@ -525,6 +525,10 @@ class ClientPage:
                     --rc-panel: #000000; --rc-side: #000000; --rc-active: #1f3a5f; --rc-border: rgba(255,255,255,.22);
                     --rc-code: #000000; }
             body.body--dark { --q-dark: #000000; --q-dark-page: #000000; }
+            /* Logo: dark S in light mode, white S in dark mode */
+            .rc-logo { width: 30px; height: 30px; }
+            .rc-logo-dark, body.body--dark .rc-logo-light { display: none; }
+            body.body--dark .rc-logo-dark { display: inline-block; }
             body { background: var(--rc-bg) !important; color: var(--rc-fg); }
             .q-card, .q-menu, .q-dialog .q-card, .q-table__container, .q-uploader, .q-expansion-item,
             .q-tab-panels, .q-tab-panel, .q-list, .q-item, .q-stepper, .q-date, .q-time, .q-tooltip--style {
@@ -577,7 +581,8 @@ class ClientPage:
 
         with ui.header(elevated=False).classes("app-header items-center px-3 py-1 gap-2"):
             ui.button(icon="menu", on_click=lambda: self.drawer.toggle()).props("flat round dense")
-            ui.icon("api", size="sm", color="primary")
+            ui.element("img").props(f'src="{LOGO_URL}/logo-light.png" alt=""').classes("rc-logo rc-logo-light")
+            ui.element("img").props(f'src="{LOGO_URL}/logo-dark.png" alt=""').classes("rc-logo rc-logo-dark")
             with ui.column().classes("gap-0"):
                 ui.label(APP_NAME).classes("text-lg font-semibold leading-tight")
                 with ui.row().classes("gap-2 items-center no-wrap"):
@@ -3596,10 +3601,15 @@ class ClientPage:
 
 
 # ====================================================================== startup ======
+ASSETS = resource_dir() / "restclient" / "assets"  # logo images (bundled into the stand-alone build too)
+LOGO_URL = "/rc-assets"
+
+
 def start(port: int, show: bool = True) -> None:
     global WS, PORT
     PORT = port
     WS = Workspace()
+    app.add_static_files(LOGO_URL, ASSETS)
 
     @app.get("/healthz")
     def healthz():
@@ -3609,5 +3619,5 @@ def start(port: int, show: bool = True) -> None:
     def index():
         ClientPage()
 
-    ui.run(host="127.0.0.1", port=port, title=APP_NAME, favicon="🛰️", reload=False, show=show,
+    ui.run(host="127.0.0.1", port=port, title=APP_NAME, favicon=ASSETS / "logo-badge.png", reload=False, show=show,
            show_welcome_message=False, dark=False, reconnect_timeout=30)

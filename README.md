@@ -18,6 +18,9 @@ A lightweight Postman replacement for the PS SYG Support team. Written in Python
 - **Windows and Mac, no terminal needed**: double-click `Launch API Client.bat` (Windows) or
   `Launch API Client.command` (Mac), or hand out a stand-alone build (`.exe` / `.app`).
 
+Guides: [User Guide](docs/USER_GUIDE.md) (how to use it) and [How It Was Built](docs/HOW_IT_WAS_BUILT.md)
+(how it works inside).
+
 ---
 
 ## For the team (no coding needed)
@@ -346,9 +349,11 @@ restclient/
   updater.py              "Check for updates" (git pull, or GitHub Releases for the stand-alone app)
   copilot_setup.py        writes the Copilot global MCP file (AI setup & Help button)
   ui.py                   NiceGUI interface
+  assets/                 the logo (light and dark mode) and the browser-tab icon
   mcp_server.py           AI tools (MCP)
   cli.py                  command line
 collections/              the team's shared requests (one file each), edited in the app or by hand
+docs/                     USER_GUIDE.md (how to use it) and HOW_IT_WAS_BUILT.md (how it works inside)
 examples/                 example environments, sample CSVs
 tests/test_core.py        tests against a local mock API (OAuth1/2, paging, runner, Postman)
 tests/test_assistant.py   local AI assistant + knowledge base (fake Ollama)

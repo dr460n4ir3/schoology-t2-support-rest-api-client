@@ -20,6 +20,7 @@ rem remember which GitHub repo this build came from (for its "Check for updates"
 ".venv\Scripts\nicegui-pack.exe" --onedir --windowed --noconfirm --clean ^
     --name "Schoology API Client" ^
     --add-data "examples;examples" ^
+    --add-data "restclient/assets;restclient/assets" ^
     --add-data "collections;collections" ^
     --add-data "build_repo.txt;." ^
     run_app.py

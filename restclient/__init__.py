@@ -1,8 +1,9 @@
 """Schoology T2 Support REST API client - a lightweight Postman replacement."""
 
-__version__ = "1.2.0"  # raise it with every code change: 1.2.0 -> 1.2.1 (a fix) -> 1.3.0 (a new feature)
+__author__ = "Stephen McNeilly"  # original author and maintainer
+__version__ = "1.2.1"  # raise it with every code change: 1.2.0 -> 1.2.1 (a fix) -> 1.3.0 (a new feature)
 APP_NAME = "Schoology API Client"
-APP_BYLINE = "Created by Schoology Support Team"
+APP_BYLINE = "Created by the Schoology T2 Support Team"
 
 
 def _use_system_certificates() -> None:
