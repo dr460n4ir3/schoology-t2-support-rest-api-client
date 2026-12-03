@@ -2,7 +2,7 @@
 
 How to use the app day to day. No coding needed.
 
-For how the app works inside, see [HOW_IT_WAS_BUILT.md](HOW_IT_WAS_BUILT.md).
+Quick answers: [FAQ.md](FAQ.md). How the app works inside: [HOW_IT_WAS_BUILT.md](HOW_IT_WAS_BUILT.md).
 
 ---
 

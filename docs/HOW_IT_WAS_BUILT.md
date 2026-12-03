@@ -3,7 +3,7 @@
 How the app works inside: its parts, how a request travels through them, how data is stored and kept safe,
 and how it is tested and shipped. It's written for anyone who will maintain or extend the code.
 
-For how to use the app, see [USER_GUIDE.md](USER_GUIDE.md).
+For how to use the app, see [USER_GUIDE.md](USER_GUIDE.md) and [FAQ.md](FAQ.md).
 
 ---
 
