@@ -17,8 +17,8 @@ A Postman replacement built for Schoology T2 support. It sends Schoology and One
 requests, runs them in bulk from a CSV, and helps write up tickets.
 
 **Do I still need Postman?**
-No. You can create, edit, send and share requests in the app. Postman is only useful for exporting old
-collections you want to bring in.
+For Schoology and OneRoster work, no ([full comparison](POSTMAN_COMPARISON.md)). You can create, edit, send
+and share requests in the app. Postman is only useful for exporting old collections you want to bring in.
 
 **Is it a website? Where is it hosted?**
 Nowhere. It runs on your own computer and opens in your browser at `http://127.0.0.1`. Nobody else can reach
