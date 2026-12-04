@@ -102,18 +102,34 @@ software portal or python.org. On Windows, tick **"Add python.exe to PATH"** dur
 When the app opens it asks **Which case are you working on?**
 
 1. Type the **Case #**.
-2. Pick the **District**. If it's a district you haven't worked on before, click **New district**: type its
-   name, pick the kind of connection, fill in the address and keys, and click **Save**.
+2. Pick the **District · connection**, e.g. *Springfield USD · OneRoster* or *Springfield USD · eSchoolPLUS
+   API*.
 3. Click **Start case**.
 
-The top bar now shows **Case 01234567** and the district. Everything you do is labelled with the case #:
-**Recent** lookups, **Copy for ticket** and Bulk Runner results. Click the case button to switch to the next
-case.
+**A district connection** is one district plus one collection (system), like picking the collection and the
+environment in Postman. It holds that district's values for every `{{variable}}` the collection's requests
+use. For example, `{{domain}}/ims/oneroster/rostering/v1p2/terms/{{sourcedId_term}}` gets `domain` and
+`sourcedId_term` from it, so the request is ready to send.
 
-- **Same district, different keys** (e.g. admin keys): pick the district, click **Another set of keys**, give
-  them a name such as *Admin*, and fill in the keys. Both sets show in the list, e.g.
-  *Springfield USD · Main* and *Springfield USD · Admin*.
-- **Quick request**: click it instead of Start case to skip the case #. Nothing gets a case label.
+**Not in the list yet?** Click **Add a district connection**:
+1. Type the district name, e.g. *Springfield USD*.
+2. Pick the **Collection**: OneRoster, eSchoolPLUS, PS SIS...
+3. The form lists every variable that collection uses:
+   - **Address and keys** (e.g. `domain`, `client_id`, `client_secret`): this district's own values. Keys (🔒)
+     go in your Keychain / Credential Manager.
+   - **Other values** (e.g. `sourcedId_term`): fill them now, or leave them blank and add them later.
+4. Click **Save**. It's added and picked for you.
+
+Anything left blank shows as an orange **Not set** warning on the request. Click it to fill it in.
+
+The top bar now shows **Case 01234567** and the connection. Everything you do is labelled with the case #:
+**Recent** lookups, **Copy for ticket** and Bulk Runner results. Click the case button to switch to the next
+case, or to switch to the district's other collection (e.g. from OneRoster to Schoology).
+
+- **Same district and collection, different keys** (e.g. admin keys): pick it, click **Another set of
+  keys**, and fill in the keys. It shows as e.g. *Springfield USD · OneRoster (Admin)*.
+- **Just a quick lookup?** Click **Skip: quick request** (top right of the window). No case # needed, and
+  nothing gets a case label. The top bar then shows **Quick request**; click it to start a case later.
 - Districts and keys are saved **only on your computer**. Teammates don't get them, and they never go to
   GitHub.
 

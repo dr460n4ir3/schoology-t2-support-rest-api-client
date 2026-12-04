@@ -101,21 +101,29 @@ Yes. Each request is a small JSON file in `collections/`. Only `name`, `method` 
 ## Environments and keys
 
 **What's an environment?**
-The values for one district or SIS connection: the base URL, keys and ids. In the app's case window it's
-called the **District**.
+One district's values for one collection: its `domain`, keys and ids. In the case window it's called a
+**district connection**, e.g. *Springfield USD · OneRoster*.
+
+**Isn't OneRoster or eSchoolPLUS the "district"?**
+No. They're collections (systems). When you add a district connection you pick the district *and* the
+collection, and the form asks for every `{{variable}}` that collection's requests use. So
+`{{domain}}/ims/oneroster/rostering/v1p2/terms/{{sourcedId_term}}` is filled from it with no typing in the
+request. The example environments (marked *example*) are never listed as districts.
 
 **Do I make a new environment for every case?**
-No. Make one per district, and reuse it for every case with that district. A new case for a district you've
-done before: just pick it. A new district: **New district**.
+No. Add each district connection once and reuse it for every case with that district. Done it before: just
+pick it. New district or new collection: **Add a district connection**.
 
-**Same district, but I need different keys.**
-Pick the district, then **Another set of keys**. It copies the address and asks only for the new keys.
+**Same district and collection, but I need different keys.**
+Pick it, then **Another set of keys**. It copies the other values and asks only for the new keys.
 
 **Can I skip the case #?**
-Yes, click **Quick request**. Lookups and tickets just won't have a case label.
+Yes, click **Skip: quick request** at the top right of the case window. Lookups and tickets just won't have
+a case label. Click **Quick request** in the top bar to start a case later.
 
 **Do my districts and keys go to my teammates?**
-No. They're only on your computer. Each person adds a district the first time they work on it.
+No. They're only on your computer. Each person adds a district connection the first time they work on
+it.
 
 **Do I have to save a request to send it?**
 No. **Send** uses what's on the screen. Saving only keeps it and lets you share it.

@@ -597,7 +597,7 @@ class ClientPage:
                                  "GitHub Desktop or git pull)")
             ui.space()
             self.case_btn = ui.button(on_click=self.open_case_dialog).props("outline dense no-caps") \
-                .tooltip("Switch case")
+                .tooltip("Start or switch case, or skip it (quick request)")
             self.update_case_button()
             ui.label("Environment").classes("text-sm text-grey-7")
             self.env_select = ui.select({}, value=None, with_input=True, clearable=True,
@@ -966,47 +966,60 @@ class ClientPage:
         save_ui_state(case={"no": case_no})
         self.update_case_button()
 
+    def district_options(self) -> dict[str, str]:
+        """District connections for the case window: the example environments are kinds of connection, not districts."""
+        return {e.id: e.name for e in WS.environments if not cases.is_template(e)}
+
     async def open_case_dialog(self) -> None:
-        """Which case, and which district (environment)? Or a quick request with no case."""
-        pick = {"case": self.case_no, "env": self.env_id}
-        with self.dialog_host, ui.dialog().props("persistent") as d, ui.card().classes("w-[560px] max-w-full"):
-            ui.label("Which case are you working on?").classes("text-lg font-medium")
+        """Which case, and which district connection (environment)? Or a quick request with no case."""
+        options = self.district_options()
+        pick = {"case": self.case_no, "env": self.env_id if self.env_id in options else None}
+        with self.dialog_host, ui.dialog().props("persistent") as d, ui.card().classes("w-[600px] max-w-full"):
+            with ui.row().classes("w-full items-center no-wrap"):
+                ui.label("Which case are you working on?").classes("text-lg font-medium")
+                ui.space()
+                ui.button("Skip: quick request", icon="bolt", on_click=lambda: d.submit("quick")) \
+                    .props("outline no-caps color=primary").tooltip("No case #: nothing gets a case label")
+            ui.markdown("**Working a case?** Type the case # and pick the district's connection, then "
+                        "**Start case**.  \n"
+                        "**Just a quick lookup?** Click **Skip: quick request**. You can start a case later "
+                        "with the button at the top.").classes("text-sm text-grey-8")
             case_in = ui.input("Case #", value=pick["case"], on_change=lambda e: pick.update(case=e.value)) \
                 .props("outlined dense autofocus").classes("w-full")
-            env_sel = ui.select({e.id: e.name for e in WS.environments}, value=pick["env"], with_input=True,
-                                label="District (environment)", on_change=lambda e: pick.update(env=e.value)) \
+            env_sel = ui.select(options, value=pick["env"], with_input=True,
+                                label="District · connection (e.g. Springfield USD · OneRoster)",
+                                on_change=lambda e: pick.update(env=e.value)) \
                 .props("outlined dense options-dense").classes("w-full")
-            ui.label("Districts and their keys are kept only on this computer. Pick one you have used before, "
-                     "or add it.").classes("text-xs text-grey-7")
+            ui.label("Each district has its own address and keys for each system (Schoology, its SIS). They are "
+                     "kept only on this computer.").classes("text-xs text-grey-7")
 
-            async def add(same_district: bool) -> None:
-                source = WS.environment_by_id(pick["env"]) if same_district else None
-                if same_district and source is None:
-                    ui.notify("Pick the district first", type="warning")
+            async def add(same_connection: bool) -> None:
+                source = WS.environment_by_id(pick["env"]) if same_connection else None
+                if same_connection and source is None:
+                    ui.notify("Pick the district connection first", type="warning")
                     return
                 env = await self.new_district_dialog(source)
                 if env is not None:
-                    env_sel.options = {e.id: e.name for e in WS.environments}
+                    env_sel.options = self.district_options()
                     env_sel.value = env.id
                     env_sel.update()
 
             with ui.row().classes("gap-2"):
-                ui.button("New district", icon="add", on_click=lambda: add(False)).props("flat dense no-caps")
+                ui.button("Add a district connection", icon="add", on_click=lambda: add(False)) \
+                    .props("flat dense no-caps").tooltip("A new district, or a new system (SIS) for a district")
                 ui.button("Another set of keys", icon="key", on_click=lambda: add(True)) \
-                    .props("flat dense no-caps").tooltip("Same district, different keys (e.g. admin keys)")
+                    .props("flat dense no-caps").tooltip("Same district and system, different keys (e.g. admin keys)")
 
             def start() -> None:
                 if not cases.clean_case(case_in.value):
-                    ui.notify("Type the case #, or click Quick request", type="warning")
+                    ui.notify("Type the case #, or click Skip: quick request (top right)", type="warning")
                 elif not pick["env"]:
-                    ui.notify("Pick the district, or add it with New district", type="warning")
+                    ui.notify("Pick the district connection, or add it", type="warning")
                 else:
                     d.submit("case")
 
             case_in.on("keydown.enter", start)
             with ui.row().classes("w-full items-center"):
-                ui.button("Quick request", icon="bolt", on_click=lambda: d.submit("quick")) \
-                    .props("flat no-caps").tooltip("No case #: nothing gets a case label")
                 ui.space()
                 if self.case_chosen:
                     ui.button("Cancel", on_click=lambda: d.submit(None)).props("flat no-caps")
@@ -1020,57 +1033,90 @@ class ClientPage:
             self.env_select.set_value(pick["env"])
 
     async def new_district_dialog(self, source: Environment | None = None) -> Environment | None:
-        """A new district (or another set of keys for one): name, address and keys. Keys are saved locked."""
-        templates = {e.id: e.name for e in WS.environments}
-        if not templates:
-            ui.notify("There's no environment to start from. Add one on the Environments tab.", type="warning")
+        """A district connection for one collection (OneRoster, eSchoolPLUS, PS SIS...): every {{variable}} that
+        collection's requests use, so they're ready to send. Or another set of keys for an existing one.
+        Keys are saved locked; anything left blank can be filled in later."""
+        if not WS.collections:
+            ui.notify("There are no collections yet.", type="warning")
             return None
-        state = {"template": source.id if source else next(iter(templates)), "values": {}}
-        with self.dialog_host, ui.dialog() as d, ui.card().classes("w-[560px] max-w-full"):
-            ui.label("Another set of keys" if source else "New district").classes("text-lg font-medium")
-            district = ui.input("District name", value=cases.district_of(source.name) if source else "") \
+        kinds = {c.id: c.name for c in WS.collections}
+        guess = next((c.id for c in WS.collections if source and c.name == cases.system_of(source.name)), None)
+        state = {"cid": guess or (self.current_cid if self.current_cid in kinds else next(iter(kinds))),
+                 "values": {}}
+        with self.dialog_host, ui.dialog() as d, ui.card().classes("w-[640px] max-w-full max-h-[90vh]"):
+            if source:
+                ui.label("Another set of keys").classes("text-lg font-medium")
+                ui.label(f"For {source.name}. Its values are copied; type the other keys.").classes("text-sm")
+            else:
+                ui.label("Add a district connection").classes("text-lg font-medium")
+            district = ui.input("District name (e.g. Springfield USD)",
+                                value=cases.district_of(source.name) if source else "") \
                 .props("outlined dense autofocus").classes("w-full")
-            label = ui.input("Which keys (e.g. Main, Admin)", value="Admin" if source else "Main") \
+            ui.select(kinds, value=state["cid"], label="Collection (system): OneRoster, eSchoolPLUS, PS SIS...",
+                      on_change=lambda e: (state.update(cid=e.value), fields.refresh())) \
+                .props("outlined dense options-dense").classes("w-full")
+            keys = ui.input("Name for these keys (optional, e.g. Admin)", value="Admin" if source else "") \
                 .props("outlined dense").classes("w-full")
-            if not source:
-                ui.select(templates, value=state["template"], label="Kind of connection (copies its setup)",
-                          on_change=lambda e: (state.update(template=e.value), fields.refresh())) \
-                    .props("outlined dense options-dense").classes("w-full")
+
+            def field(key: str) -> None:
+                have = next((v for v in source.variables if v.key == key), None) if source else None
+                secret = (have.secret if have else False) or cases.is_secret(key)
+                value = have.value if have and not secret and not is_unset(have.value) else ""
+                state["values"][key] = value
+                hint = " (e.g. https://district.example.com)" if cases.is_address(key) and not value else ""
+                ui.input("{{" + key + "}}" + (" 🔒" if secret else hint), value=value, password=secret,
+                         password_toggle_button=secret,
+                         on_change=lambda e, k=key: state["values"].__setitem__(k, e.value or "")) \
+                    .props("outlined dense").classes("w-full font-mono")
 
             @ui.refreshable
             def fields() -> None:
-                template = WS.environment_by_id(state["template"])
+                c = WS.collection_by_id(state["cid"])
                 state["values"] = {}
-                if template is None:
+                if c is None:
                     return
-                for key in cases.connection_fields(template):
-                    kv = next(v for v in template.variables if v.key == key)
-                    keep = source is not None and not kv.secret and not is_unset(kv.value)
-                    state["values"][key] = kv.value if keep else ""
-                    ui.input(key + (" 🔒" if kv.secret else ""), value=state["values"][key], password=kv.secret,
-                             password_toggle_button=kv.secret,
-                             on_change=lambda e, k=key: state["values"].__setitem__(k, e.value or "")) \
-                        .props("outlined dense").classes("w-full font-mono")
+                connection, other = cases.collection_fields(c)
+                if not connection and not other:
+                    ui.label("This collection's requests don't use any variables.").classes("text-sm text-grey-7")
+                    return
+                if connection:
+                    ui.label("This district's address and keys").classes("text-sm font-medium mt-2")
+                    for key in connection:
+                        field(key)
+                if other:
+                    ui.label("Other values the requests use: fill them now, or leave blank and add them later") \
+                        .classes("text-sm font-medium mt-2")
+                    for key in other:
+                        field(key)
 
-            fields()
+            with ui.scroll_area().classes("w-full").style("max-height: 45vh"):
+                fields()
             ui.label("Saved only on this computer. Values with 🔒 go in your Keychain / Credential Manager.") \
                 .classes("text-xs text-grey-7")
+
+            def save() -> None:
+                address = [k for k in state["values"] if cases.is_address(k)]
+                if not district.value.strip():
+                    ui.notify("Type the district name", type="warning")
+                elif address and not any(state["values"][k].strip() for k in address):
+                    ui.notify("Type the district's own address: " + " or ".join(address), type="warning")
+                else:
+                    d.submit(True)
+
             with ui.row().classes("w-full justify-end"):
                 ui.button("Cancel", on_click=lambda: d.submit(False)).props("flat no-caps")
-                ui.button("Save", icon="save", on_click=lambda: d.submit(True)).props("no-caps unelevated")
+                ui.button("Save", icon="save", on_click=save).props("no-caps unelevated")
         ok = await d
         d.delete()
         if not ok:
             return None
-        if not district.value.strip():
-            ui.notify("Not added: type the district name", type="warning")
-            return None
-        name = cases.env_name(district.value, label.value or "")
+        c = WS.collection_by_id(state["cid"])
+        name = cases.env_name(district.value, cases.connection_label(c.name if c else "", keys.value or ""))
         if any(e.name.lower() == name.lower() for e in WS.environments):
             ui.notify(f"'{name}' already exists: pick it from the list", type="warning")
             return None
-        env = cases.new_environment(WS.environment_by_id(state["template"]), district.value, label.value or "",
-                                    state["values"], keep_values=source is not None)
+        env = cases.district_environment(district.value, cases.connection_label(c.name if c else "", keys.value or ""),
+                                         state["values"], base=source)
         WS.save_environment(env)
         self.refresh_env_options()
         self.render_env_list.refresh()

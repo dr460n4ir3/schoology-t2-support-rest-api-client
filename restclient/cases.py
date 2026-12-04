@@ -1,8 +1,12 @@
-"""Cases: each support case is worked in one district's environment, and what's done is tagged with the case #.
+"""Cases: each support case is worked in one district connection, and what's done is tagged with the case #.
 
-An environment is one district's connection (address and keys), kept only on this computer. A district can
-have more than one set of keys: they are separate environments named "District · Label", e.g.
-"Springfield USD · Main" and "Springfield USD · Admin".
+An environment is one district's connection to one system (its own address and keys), kept only on this
+computer. A district usually has several: "Springfield USD · Schoology API",
+"Springfield USD · OneRoster", or a second set of keys such as "Springfield USD · OneRoster (Admin)".
+
+A district connection is made for one collection (OneRoster, eSchoolPLUS, PS SIS...): it holds every
+{{variable}} that collection's requests use, so they're ready to send. The bundled example environments are not
+districts and are never listed as one.
 """
 
 from __future__ import annotations
@@ -10,11 +14,30 @@ from __future__ import annotations
 import copy
 import re
 
-from .models import Environment
-from .variables import is_unset
+from .models import KV, Collection, Environment
+from .variables import auth_strings, find_vars, is_unset, request_variables
 
 SEP = " · "
-_CONNECTION = re.compile(r"url|key|secret|client|token|consumer|password|tenant", re.I)
+_CONNECTION = re.compile(r"url|domain|host|secret|client|token|consumer|password|tenant|(^|_)(api_?)?key$", re.I)
+_ADDRESS = re.compile(r"url|domain|host", re.I)
+_SECRET = re.compile(r"secret|password|api_?key|token(?!_url|_type)", re.I)
+_EXAMPLE = re.compile(r"\s*\(example\)\s*$|\s*-\s*example district\s*$", re.I)
+
+
+def is_template(env: Environment) -> bool:
+    """A bundled example ('... (example)', 'Schoology - Example District'): not a district."""
+    return bool(_EXAMPLE.search(env.name))
+
+
+def system_of(env_name: str) -> str:
+    """'Springfield USD · OneRoster (Admin)' -> 'OneRoster' (the collection)."""
+    return re.sub(r"\s*\([^)]*\)\s*$", "", label_of(env_name)).strip()
+
+
+def connection_label(system: str, keys: str = "") -> str:
+    """'OneRoster', 'Admin' -> 'OneRoster (Admin)'."""
+    system, keys = system.strip(), keys.strip()
+    return f"{system} ({keys})" if system and keys else system or keys
 
 
 def clean_case(text: str) -> str:
@@ -35,26 +58,52 @@ def env_name(district: str, label: str = "") -> str:
     return f"{district}{SEP}{label}" if label else district
 
 
-def connection_fields(env: Environment) -> list[str]:
-    """The variables a new district needs filled in: address and keys (not the ids used for lookups)."""
-    return [v.key for v in env.variables if v.key and (v.secret or _CONNECTION.search(v.key))]
+def is_address(key: str) -> bool:
+    return bool(_ADDRESS.search(key))
 
 
-def new_environment(template: Environment, district: str, label: str, values: dict[str, str],
-                    keep_values: bool = False) -> Environment:
-    """A new environment like the template, named "district · label", with the typed values.
+def is_secret(key: str) -> bool:
+    return bool(_SECRET.search(key))
 
-    keep_values=True (another set of keys for the same district) keeps the template's other values;
-    secrets are never copied."""
-    env = Environment.from_dict(copy.deepcopy(template.to_dict()))
+
+def _used_by(c: Collection) -> set[str]:
+    """Variables a collection's requests use that the collection itself doesn't give a value."""
+    used = set().union(*(request_variables(r, c) for _, r in c.walk())) if c.items else set()
+    for t in auth_strings(c.auth):
+        used |= find_vars(t)
+    given = {v.key for v in c.variables if v.enabled and not is_unset(v.value)}
+    return {v for v in used if not v.startswith("$")} - given
+
+
+def collection_fields(c: Collection) -> tuple[list[str], list[str]]:
+    """Every {{variable}} the collection's requests use that the collection doesn't fill itself, in two groups:
+    (address and keys, address first), (everything else, e.g. sourcedId_term).
+
+    A district connection made for this collection fills them all, so its requests are ready to send:
+    {{domain}}/ims/oneroster/rostering/v1p2/terms/{{sourcedId_term}} needs domain and sourcedId_term."""
+    used = sorted(_used_by(c), key=str.lower)
+    connection = sorted((k for k in used if _CONNECTION.search(k) or is_secret(k)), key=lambda k: not is_address(k))
+    return connection, [k for k in used if k not in connection]
+
+
+def district_environment(district: str, label: str, values: dict[str, str],
+                         base: Environment | None = None) -> Environment:
+    """A new district connection named "district · label" holding the given variables (blank = fill in later).
+
+    base = the connection it is another set of keys for: its other values are kept, its secrets never."""
+    env = Environment.from_dict(copy.deepcopy(base.to_dict())) if base else Environment()
     env.id, env.path, env.name = Environment().id, None, env_name(district, label)
     for v in env.variables:
-        if v.key in values:
-            v.value = values[v.key].strip()
-        elif v.secret or not keep_values:
-            v.value = "" if v.secret or not is_unset(v.value) else v.value
+        if v.secret:
+            v.value = ""
     for f in ("password", "token", "consumer_secret", "token_secret", "client_secret", "key_value"):
         value = getattr(env.auth, f, "")
-        if value and "{{" not in value:  # a key typed into the template's sign-in: never copy it
+        if value and "{{" not in value:  # a key typed into the sign-in: never copy it
             setattr(env.auth, f, "")
+    have = {v.key: v for v in env.variables}
+    for key, value in values.items():
+        if key in have:
+            have[key].value = value.strip()
+        else:
+            env.variables.append(KV(key, value.strip(), True, is_secret(key)))
     return env

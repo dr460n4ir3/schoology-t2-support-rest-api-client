@@ -303,9 +303,12 @@ knowledge of any company tool, and nothing about one belongs in this repo.
 - Output is kept in memory only (not logged), since sign-in tools can print sensitive details.
 
 ### Cases
-- When the app opens it asks for the **case #** and the **district** (environment). **New district** makes an
-  environment from an existing one's setup (address and keys only); **Another set of keys** adds a second
-  login for the same district (named `District · Label`). **Quick request** skips the case.
+- When the app opens it asks for the **case #** and the **district connection** (environment): one district
+  plus one collection, named `District · Collection`, e.g. `Springfield USD · OneRoster`.
+  **Add a district connection** lists every `{{variable}}` the chosen collection's requests use (address and
+  keys first, then ids such as `sourcedId_term`, which can be left blank for later), so its requests are ready
+  to send. **Another set of keys** adds a second login for the same connection (`... (Admin)`). Example
+  environments are never listed as districts. **Skip: quick request** skips the case.
 - The case # labels Recent lookups, *Copy for ticket* and Bulk Runner result files. Districts stay on each
   computer (`restclient/cases.py`).
 
