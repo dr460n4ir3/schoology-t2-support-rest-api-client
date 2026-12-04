@@ -92,6 +92,8 @@ the AI server and the Collection Tester all send requests through `engine.py`, s
 | `runner.py` | Bulk Runner: one or more requests per CSV row, with chaining and checks |
 | `tester.py` | Collection Tester: file checks plus read-only test sends |
 | `cleaner.py` | Collection Cleaner: swaps hard-coded ids and hosts for `{{variables}}` |
+| `key_guard.py` | Finds keys typed into requests, moves them to the environment, and runs the git commit check |
+| `cases.py` | Case #s and districts: names (`District · Label`) and new environments made from an existing one |
 | `postman.py` | Postman v2.1 import and export |
 | `support.py` | Error tips, Copy for ticket, connection test, recent lookups |
 | `updater.py` | Update check, `git pull` updates, last-updated time |
@@ -187,6 +189,8 @@ elsewhere. Older plain-text files are read and re-saved encrypted.
 | Redaction | `redact.py` | Hides registered secrets, `Authorization` headers, `access_token`, `oauth_signature` and similar in copies, downloads, cURL, ticket text, logs, results and AI input |
 | Personal data | `privacy.py` | Finds fields like `email`, `name_first`, `givenName`, `birthDate` by name. Always hidden in saved files and AI input. On screen and in copies, controlled by a setting, with a red warning line |
 | Delete my data | `local_data.py` | Lists and deletes recent lookups, results, bodies and matching downloads |
+| Key guard on save | `key_guard.py`, `ui.py` | Save is refused when a request or collection holds a real key; *Move to my environment* swaps in `{{variables}}` |
+| Key guard on commit | `.githooks/pre-commit`, `key_guard.py` | git refuses a commit with a real key in a request file; the app sets `core.hooksPath` on start (`team.turn_on_key_check`) |
 | Share check | `collection_files.py`, `tester.py`, tests | A collection with a real key fails the file check and the CI tests |
 | AI limits | `mcp_server.py` | GET/HEAD/OPTIONS only and saved requests only, unless turned on; secrets never returned; responses truncated |
 | Write guard | `runner.py`, `tester.py` | Bulk runs that change data ask first; the tester never sends them |

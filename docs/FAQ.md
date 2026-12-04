@@ -101,8 +101,24 @@ Yes. Each request is a small JSON file in `collections/`. Only `name`, `method` 
 ## Environments and keys
 
 **What's an environment?**
-The values for one district or SIS connection: the base URL, keys and ids. Pick it at the top right before
-sending.
+The values for one district or SIS connection: the base URL, keys and ids. In the app's case window it's
+called the **District**.
+
+**Do I make a new environment for every case?**
+No. Make one per district, and reuse it for every case with that district. A new case for a district you've
+done before: just pick it. A new district: **New district**.
+
+**Same district, but I need different keys.**
+Pick the district, then **Another set of keys**. It copies the address and asks only for the new keys.
+
+**Can I skip the case #?**
+Yes, click **Quick request**. Lookups and tickets just won't have a case label.
+
+**Do my districts and keys go to my teammates?**
+No. They're only on your computer. Each person adds a district the first time they work on it.
+
+**Do I have to save a request to send it?**
+No. **Send** uses what's on the screen. Saving only keeps it and lets you share it.
 
 **Where do I get the keys?**
 - **Schoology:** `https://<district>.schoology.com/api` (consumer key and secret).
@@ -170,8 +186,24 @@ Only ids and server addresses typed straight into URLs, like `building/12345678`
 ## Safety and privacy
 
 **Can my keys end up on GitHub?**
-No. Keys live in your environment and keychain, never in request files. The app refuses to share a request
-with a real key in it, and GitHub's automatic check fails if one gets through.
+Not from your environment. Environments stay on your computer, encrypted, with the keys in the keychain.
+Keys only reach GitHub if someone types one straight into a request or collection instead of a
+`{{variable}}`. Three things stop that:
+1. **Save** refuses and offers **Move to my environment**.
+2. **Commit** refuses (GitHub Desktop or Terminal) and lists the file and field.
+3. GitHub's automatic check fails if one still gets through.
+
+**Save says "Not saved: a key is typed into this request".**
+Click **Move to my environment**. The key goes into the environment picked at the top right, and the
+request gets a `{{variable}}` instead. Then click **Save** again. A key typed inside the body text has to be
+changed by hand.
+
+**My commit says "STOP: NOT COMMITTED".**
+A request file has a real key in it. Open each request it lists, click **Save**, then **Move to my
+environment**, and commit again.
+
+**Will the Collection Cleaner fix keys?**
+No. It only changes ids and server addresses in URLs. Keys are fixed with **Save → Move to my environment**.
 
 **Does student data go to GitHub?**
 No. Responses, results, environments and recent lookups stay on your computer, encrypted. Keep district

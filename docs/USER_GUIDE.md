@@ -90,16 +90,37 @@ software portal or python.org. On Windows, tick **"Add python.exe to PATH"** dur
 | Where | What it is |
 | --- | --- |
 | Top left | App name, version (e.g. **v1.2.0**) and when your copy last got new code |
-| Top right | **Environment** picker, **Tools** menu, Settings (⚙), Help (?), Stop (⏻) |
+| Top right | **Case** button, **Environment** picker, **Tools** menu, Settings (⚙), Help (?), Stop (⏻) |
 | Left side | Your collections and requests, like Postman |
 | Main tabs | **Request**, **Bulk Runner**, **Environments** |
 | Tools menu | **AI Assistant**, **Collection Tester**, **Collection Cleaner**, **Database**, **AI setup & Help** |
 
 ---
 
-## 3. Set up an environment (once per district)
+## 3. Start a case
 
-An environment holds what changes per district: the base URL, keys and ids.
+When the app opens it asks **Which case are you working on?**
+
+1. Type the **Case #**.
+2. Pick the **District**. If it's a district you haven't worked on before, click **New district**: type its
+   name, pick the kind of connection, fill in the address and keys, and click **Save**.
+3. Click **Start case**.
+
+The top bar now shows **Case 01234567** and the district. Everything you do is labelled with the case #:
+**Recent** lookups, **Copy for ticket** and Bulk Runner results. Click the case button to switch to the next
+case.
+
+- **Same district, different keys** (e.g. admin keys): pick the district, click **Another set of keys**, give
+  them a name such as *Admin*, and fill in the keys. Both sets show in the list, e.g.
+  *Springfield USD · Main* and *Springfield USD · Admin*.
+- **Quick request**: click it instead of Start case to skip the case #. Nothing gets a case label.
+- Districts and keys are saved **only on your computer**. Teammates don't get them, and they never go to
+  GitHub.
+
+### Set up an environment by hand
+
+An environment is one district's connection: the base URL, keys and ids. **New district** above makes one
+for you. To make or change one by hand:
 
 1. Click the **Environments** tab.
 2. Click **+** (New environment) above the list.
@@ -119,7 +140,8 @@ Pick the environment from the picker at the **top right** before sending anythin
 
 ## 4. Send a request
 
-1. Pick the environment (top right).
+1. Start a case (or pick the environment at the top right). With no environment, Send refuses a request
+   that uses `{{variables}}`.
 2. Click a request on the left.
 3. Fill in any `{{variables}}`. An orange warning lists the ones still missing.
 4. Click **Send**, or press **Ctrl+Enter** (Mac: **⌘Enter**).
@@ -135,7 +157,12 @@ Useful buttons:
 | **Recent** | Your last 10 lookups. Click one to run it again |
 | 💡 line under the response | Says what an error code means and what to try |
 
-**Ctrl+S** (Mac: **⌘S**) saves the request.
+**Ctrl+S** (Mac: **⌘S**) saves the request. You don't need to save to send: **Send** uses what's on the
+screen.
+
+**A red line under the URL** means a key, token or password is typed into the request. Send still works, but
+Save won't. Click **Move to my environment** on that line: the key goes into your environment (locked) and the
+request gets a `{{variable}}` instead.
 
 ---
 
@@ -282,7 +309,11 @@ You can also check under **Settings (⚙) → Check for updates**.
 | Bulk Runner results, recent lookups | Your app folder, encrypted | No |
 
 - Put real keys only in environments. Requests use `{{variables}}`.
-- The app refuses to share a request with a real key, token or password in it.
+- **Save is blocked** when a key, token or password is typed into a request or collection. Click **Move to my
+  environment** and the app puts the key in your environment (with the lock on) and the `{{variable}}` in the
+  request. Or click **Go back** and fix it yourself.
+- **Commits are blocked too.** If a request file with a key in it is committed (GitHub Desktop or Terminal),
+  git refuses and lists the file and field. The app turns this check on each time it starts.
 - Keep district names, student ids and notes about real people out of request names and descriptions.
 - Keys are hidden in anything copied, saved, logged or sent to the AI.
 - **Personal data** (names, emails, birth dates) shows in responses for internal tickets. A red line says when

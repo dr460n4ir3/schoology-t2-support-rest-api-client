@@ -22,8 +22,8 @@ from pathlib import Path
 
 from nicegui import app, run, ui
 
-from . import APP_BYLINE, APP_NAME, __version__, cleaner, copilot_setup, engine, launcher, local_data, postman, \
-    privacy, redact, runner, secret_store, support, team, tester, updater, vault
+from . import APP_BYLINE, APP_NAME, __version__, cases, cleaner, copilot_setup, engine, key_guard, launcher, local_data, \
+    postman, privacy, redact, runner, secret_store, support, team, tester, updater, vault
 from .assistant import MAX_TOOL_ROUNDS, Assistant, strip_thinking
 from .config import app_home, load_settings, resource_dir, save_settings
 from .knowledge import SUPPORTED as KB_TYPES, open_kb
@@ -453,11 +453,16 @@ class ClientPage:
         self.last_meta: tuple[str, str, str] = ("", "", "")  # (request title, environment, auth type) of last send
         self.update_status: updater.UpdateStatus | None = None
         self.rerun_entry: dict | None = None  # the Recent entry that was loaded last
+        case = state.get("case") if isinstance(state.get("case"), dict) else {}
+        self.case_no: str = case.get("no", "")  # the support case being worked on ("" = quick request)
+        self.case_chosen = bool(case)  # False: ask "which case?" when the page opens
         self._ready = False  # ignore change events fired while the page is still being built
 
         self.build()
         self._ready = True
-        ui.timer(0.3, self.push_var_info, once=True)  # first colouring of {{variables}} once the browser is connected
+        ui.timer(0.3, self.push_var_info, once=True)
+        if not self.case_chosen:
+            ui.timer(0.5, self.open_case_dialog, once=True)  # first colouring of {{variables}} once the browser is connected
 
     # ------------------------------------------------------------------ helpers
     def env(self) -> Environment | None:
@@ -591,6 +596,9 @@ class ClientPage:
                         .tooltip("The app's version, and when this copy last got new code (Update available, "
                                  "GitHub Desktop or git pull)")
             ui.space()
+            self.case_btn = ui.button(on_click=self.open_case_dialog).props("outline dense no-caps") \
+                .tooltip("Switch case")
+            self.update_case_button()
             ui.label("Environment").classes("text-sm text-grey-7")
             self.env_select = ui.select({}, value=None, with_input=True, clearable=True,
                                         on_change=self.on_env_change) \
@@ -944,6 +952,131 @@ class ClientPage:
             if isinstance(el, ui.codemirror):
                 el.theme = self.cm_theme()
 
+    # ===================================================================== cases
+    def update_case_button(self) -> None:
+        if self.case_no:
+            self.case_btn.set_text(f"Case {self.case_no}")
+            self.case_btn.props("icon=work color=primary")
+        else:
+            self.case_btn.set_text("Quick request")
+            self.case_btn.props("icon=bolt color=grey-8")
+
+    def set_case(self, case_no: str) -> None:
+        self.case_no, self.case_chosen = case_no, True
+        save_ui_state(case={"no": case_no})
+        self.update_case_button()
+
+    async def open_case_dialog(self) -> None:
+        """Which case, and which district (environment)? Or a quick request with no case."""
+        pick = {"case": self.case_no, "env": self.env_id}
+        with self.dialog_host, ui.dialog().props("persistent") as d, ui.card().classes("w-[560px] max-w-full"):
+            ui.label("Which case are you working on?").classes("text-lg font-medium")
+            case_in = ui.input("Case #", value=pick["case"], on_change=lambda e: pick.update(case=e.value)) \
+                .props("outlined dense autofocus").classes("w-full")
+            env_sel = ui.select({e.id: e.name for e in WS.environments}, value=pick["env"], with_input=True,
+                                label="District (environment)", on_change=lambda e: pick.update(env=e.value)) \
+                .props("outlined dense options-dense").classes("w-full")
+            ui.label("Districts and their keys are kept only on this computer. Pick one you have used before, "
+                     "or add it.").classes("text-xs text-grey-7")
+
+            async def add(same_district: bool) -> None:
+                source = WS.environment_by_id(pick["env"]) if same_district else None
+                if same_district and source is None:
+                    ui.notify("Pick the district first", type="warning")
+                    return
+                env = await self.new_district_dialog(source)
+                if env is not None:
+                    env_sel.options = {e.id: e.name for e in WS.environments}
+                    env_sel.value = env.id
+                    env_sel.update()
+
+            with ui.row().classes("gap-2"):
+                ui.button("New district", icon="add", on_click=lambda: add(False)).props("flat dense no-caps")
+                ui.button("Another set of keys", icon="key", on_click=lambda: add(True)) \
+                    .props("flat dense no-caps").tooltip("Same district, different keys (e.g. admin keys)")
+
+            def start() -> None:
+                if not cases.clean_case(case_in.value):
+                    ui.notify("Type the case #, or click Quick request", type="warning")
+                elif not pick["env"]:
+                    ui.notify("Pick the district, or add it with New district", type="warning")
+                else:
+                    d.submit("case")
+
+            case_in.on("keydown.enter", start)
+            with ui.row().classes("w-full items-center"):
+                ui.button("Quick request", icon="bolt", on_click=lambda: d.submit("quick")) \
+                    .props("flat no-caps").tooltip("No case #: nothing gets a case label")
+                ui.space()
+                if self.case_chosen:
+                    ui.button("Cancel", on_click=lambda: d.submit(None)).props("flat no-caps")
+                ui.button("Start case", icon="play_arrow", on_click=start).props("no-caps unelevated")
+        choice = await d
+        d.delete()
+        if choice == "quick":
+            self.set_case("")
+        elif choice == "case":
+            self.set_case(cases.clean_case(pick["case"]))
+            self.env_select.set_value(pick["env"])
+
+    async def new_district_dialog(self, source: Environment | None = None) -> Environment | None:
+        """A new district (or another set of keys for one): name, address and keys. Keys are saved locked."""
+        templates = {e.id: e.name for e in WS.environments}
+        if not templates:
+            ui.notify("There's no environment to start from. Add one on the Environments tab.", type="warning")
+            return None
+        state = {"template": source.id if source else next(iter(templates)), "values": {}}
+        with self.dialog_host, ui.dialog() as d, ui.card().classes("w-[560px] max-w-full"):
+            ui.label("Another set of keys" if source else "New district").classes("text-lg font-medium")
+            district = ui.input("District name", value=cases.district_of(source.name) if source else "") \
+                .props("outlined dense autofocus").classes("w-full")
+            label = ui.input("Which keys (e.g. Main, Admin)", value="Admin" if source else "Main") \
+                .props("outlined dense").classes("w-full")
+            if not source:
+                ui.select(templates, value=state["template"], label="Kind of connection (copies its setup)",
+                          on_change=lambda e: (state.update(template=e.value), fields.refresh())) \
+                    .props("outlined dense options-dense").classes("w-full")
+
+            @ui.refreshable
+            def fields() -> None:
+                template = WS.environment_by_id(state["template"])
+                state["values"] = {}
+                if template is None:
+                    return
+                for key in cases.connection_fields(template):
+                    kv = next(v for v in template.variables if v.key == key)
+                    keep = source is not None and not kv.secret and not is_unset(kv.value)
+                    state["values"][key] = kv.value if keep else ""
+                    ui.input(key + (" 🔒" if kv.secret else ""), value=state["values"][key], password=kv.secret,
+                             password_toggle_button=kv.secret,
+                             on_change=lambda e, k=key: state["values"].__setitem__(k, e.value or "")) \
+                        .props("outlined dense").classes("w-full font-mono")
+
+            fields()
+            ui.label("Saved only on this computer. Values with 🔒 go in your Keychain / Credential Manager.") \
+                .classes("text-xs text-grey-7")
+            with ui.row().classes("w-full justify-end"):
+                ui.button("Cancel", on_click=lambda: d.submit(False)).props("flat no-caps")
+                ui.button("Save", icon="save", on_click=lambda: d.submit(True)).props("no-caps unelevated")
+        ok = await d
+        d.delete()
+        if not ok:
+            return None
+        if not district.value.strip():
+            ui.notify("Not added: type the district name", type="warning")
+            return None
+        name = cases.env_name(district.value, label.value or "")
+        if any(e.name.lower() == name.lower() for e in WS.environments):
+            ui.notify(f"'{name}' already exists: pick it from the list", type="warning")
+            return None
+        env = cases.new_environment(WS.environment_by_id(state["template"]), district.value, label.value or "",
+                                    state["values"], keep_values=source is not None)
+        WS.save_environment(env)
+        self.refresh_env_options()
+        self.render_env_list.refresh()
+        ui.notify(f"Added {env.name}", type="positive")
+        return env
+
     # ============================================================== environments
     def refresh_env_options(self) -> None:
         self.env_select.options = {e.id: e.name for e in WS.environments}
@@ -1160,7 +1293,12 @@ class ClientPage:
                         .props("outlined autogrow").classes("w-full")
             with ui.row().classes("w-full justify-end"):
                 ui.button("Cancel", on_click=lambda: d.submit(False)).props("flat no-caps")
-                ui.button("Save", on_click=lambda: d.submit(True)).props("no-caps")
+
+                async def save_collection() -> None:
+                    if await self.keys_ok(work, "collection"):
+                        d.submit(True)
+
+                ui.button("Save", on_click=save_collection).props("no-caps")
         if await d:
             c.variables, c.auth, c.description = work.variables, work.auth, work.description
             WS.save_collection(c)
@@ -1268,6 +1406,7 @@ class ClientPage:
             self.send_btn = ui.button("Send", icon="send", on_click=self.send_current) \
                 .props("no-caps unelevated").classes("px-6")
         self.var_warning = ui.row().classes("w-full items-center gap-0 text-sm text-orange-9")
+        self.key_warning = ui.row().classes("w-full items-center gap-2 text-sm text-negative no-wrap")
 
         with ui.tabs().props("align=left no-caps dense").classes("w-full") as rt:
             self.tabs_request = rt
@@ -1485,7 +1624,53 @@ class ClientPage:
             return
         self.load_request(Request(name="New request"), self.current_cid)
 
+    async def keys_ok(self, obj: Request | Collection, what: str = "request") -> bool:
+        """Keys never go in requests or collections (they're shared on GitHub). Refuse, and offer to move them."""
+        found = key_guard.issues(obj)
+        if not found:
+            return True
+        env = self.env()
+        movable = [i for i in found if not key_guard.blocked(i, env)]
+        with self.dialog_host, ui.dialog().props("persistent") as d, ui.card().classes("w-[600px] max-w-full"):
+            with ui.row().classes("items-center gap-2 no-wrap"):
+                ui.icon("block", color="negative").classes("text-3xl")
+                ui.label(f"Not saved: a key is typed into this {what}").classes("text-lg font-medium text-negative")
+            ui.markdown(f"This {what} is shared with the whole team on GitHub, so keys, passwords and tokens "
+                        "can't go in it. Use a `{{variable}}` here and keep the real key in your environment.")
+            with ui.column().classes("gap-1 w-full"):
+                for i in found:
+                    why = key_guard.blocked(i, env)
+                    with ui.row().classes("items-center gap-2 no-wrap"):
+                        ui.icon("key", color="negative").classes("text-base")
+                        ui.label(i.label).classes("font-mono text-sm")
+                        if i.var:
+                            ui.label(f"→ {{{{{i.var}}}}}").classes("font-mono text-sm text-grey-7")
+                        if why:
+                            ui.label(f"({why})").classes("text-xs text-orange-9")
+            if movable:
+                ui.label(f"'Move to my environment' puts the key(s) in '{env.name}' with the lock on, and the "
+                         "{{variable}} in the request.").classes("text-xs text-grey-7")
+            with ui.row().classes("w-full justify-end"):
+                ui.button("Go back", on_click=lambda: d.submit(False)).props("flat no-caps")
+                if movable:
+                    ui.button("Move to my environment", icon="lock", on_click=lambda: d.submit(True))                         .props("no-caps unelevated color=primary")
+        ok = await d
+        d.delete()
+        if not ok:
+            return False
+        self._move_keys(obj, env, movable)
+        if obj is self.current:
+            self.load_request(self.current, self.current_cid)  # show the {{variables}} now in the fields
+            self.dirty = True
+            self.dirty_badge.set_visibility(True)
+        if key_guard.issues(obj):
+            ui.notify("Some keys are still there. Fix them by hand, then save.", type="warning")
+            return False
+        return True
+
     async def save_current(self) -> None:
+        if not await self.keys_ok(self.current):
+            return
         c = self.collection()
         if c and c.find_container(self.current.id) is not None:
             c.replace_request(self.current.clone())
@@ -1499,6 +1684,8 @@ class ClientPage:
             await self.save_as()
 
     async def save_as(self) -> None:
+        if not await self.keys_ok(self.current):
+            return
         if not WS.collections:
             ui.notify("Create a collection first (left panel, 'New collection').", type="warning")
             return
@@ -1561,7 +1748,48 @@ class ClientPage:
                         ui.label("{{%s}}" % m).classes("rc-chip rc-var-missing").props(f'data-rc-var="{m}"')
                     ui.label("Click one to set it." if self.env() or self.collection() else
                              "Pick an environment (top right) first.").classes("ml-1 text-grey-7")
+        self.update_key_warning()
         self.push_var_info()
+
+    def update_key_warning(self) -> None:
+        """A red line while a key is typed into the request: Send works, Save won't."""
+        labels = tuple(i.label for i in key_guard.issues(self.current))
+        if labels == getattr(self, "_key_warned", None):
+            return
+        self._key_warned = labels
+        self.key_warning.clear()
+        if labels:
+            with self.key_warning:
+                ui.icon("key", color="negative")
+                ui.label(f"A key is typed into this request ({', '.join(labels)}). Send works, Save won't: "
+                         "keys go in your environment.").classes("font-medium")
+                ui.button("Move to my environment", icon="lock", on_click=self.move_keys_now) \
+                    .props("dense no-caps unelevated color=negative size=sm")
+
+    async def move_keys_now(self) -> None:
+        env = self.env()
+        if env is None:
+            ui.notify("Pick an environment at the top first, then click Move again.", type="warning")
+            return
+        found = key_guard.issues(self.current)
+        if self._move_keys(self.current, env, found):
+            self.load_request(self.current, self.current_cid)
+            self.dirty = True
+            self.dirty_badge.set_visibility(True)
+
+    def _move_keys(self, obj, env: Environment, found: list) -> list[str]:
+        names = key_guard.move_to_env(found, env)
+        if not names:
+            ui.notify("Nothing moved: " + "; ".join(f"{i.label}: {key_guard.blocked(i, env)}" for i in found),
+                      type="warning", multi_line=True)
+            return names
+        WS.save_environment(env)
+        if self.env_edit is not None and self.env_edit.id == env.id:  # keep the open editor in step
+            for kv in (v for v in env.variables if v.key in names):
+                self.env_edit.variables = [v for v in self.env_edit.variables if v.key != kv.key] + [copy.copy(kv)]
+            self.edit_environment(self.env_edit)
+        ui.notify(f"Moved to '{env.name}' (locked): " + ", ".join(f"{{{{{n}}}}}" for n in names), type="positive")
+        return names
 
     def var_sources(self) -> dict[str, tuple[str, KV]]:
         """name -> (where it's set, the KV row). Environment beats collection, blank counts as not set."""
@@ -1663,6 +1891,10 @@ class ClientPage:
                 ui.button("Save", icon="save", on_click=save).props("dense no-caps unelevated")
 
     def save_variable(self, name: str, value: str, where: str, secret: bool) -> None:
+        if where != "env" and key_guard.secret_variable(name) and team._real(value):
+            ui.notify("Not saved: keys can't go in the collection, it's shared with the team on GitHub. "
+                      "Pick 'Environment' and save again.", type="negative", multi_line=True, timeout=8000)
+            return
         def upsert(rows: list[KV]) -> None:
             kv = next((v for v in rows if v.key == name), None)
             if kv is None:
@@ -1697,6 +1929,10 @@ class ClientPage:
             return
         req = self.current.clone()
         c, env = self.collection(), self.env()
+        if env is None and missing_variables(req, c, None):
+            ui.notify("Not sent: no environment picked. Pick the district at the top (or click the case button "
+                      "to start a case), then Send again.", type="negative", multi_line=True, timeout=8000)
+            return
         if env and self.env_edit is not None and self.env_edit.id == env.id \
                 and self.env_edit.to_dict() != env.to_dict():
             ui.notify(f"Environment '{env.name}' has unsaved changes on the Environments tab. Requests use the "
@@ -1719,7 +1955,7 @@ class ClientPage:
         if res.status is not None:  # it reached the server: remember it under Recent (this computer only)
             try:
                 again = self.rerun_entry if self.rerun_entry and                     self.rerun_entry.get("request", {}).get("id") == req.id else None
-                support.record_lookup(req, c, env, res, previous=again)
+                support.record_lookup(req, c, env, res, previous=again, case=self.case_no)
                 self.render_recent.refresh()
             except OSError as exc:
                 log.warning("Could not save the recent lookup: %s", exc)
@@ -1841,10 +2077,11 @@ class ClientPage:
             return
         title, env_name, auth_type = self.last_meta
         hide = not self._copies_include_personal()
-        text = support.ticket_text(title, env_name, self.last_resolved, self.last_result, auth_type, hide)
+        text = support.ticket_text(title, env_name, self.last_resolved, self.last_result, auth_type, hide,
+                                   case=self.case_no)
         ui.clipboard.write(text)
         if not hide and text != support.ticket_text(title, env_name, self.last_resolved, self.last_result,
-                                                    auth_type, True):
+                                                    auth_type, True, case=self.case_no):
             self.warn_personal_copy(ticket=True)
         else:
             ui.notify("Copied for a ticket: keys and secrets are hidden. Paste it into the ticket.", type="positive")
@@ -1965,7 +2202,8 @@ class ClientPage:
                         method_label(entry.get("method", "GET"), "w-12 text-right")
                     with ui.item_section():
                         ui.item_label(support.recent_title(entry)).classes("text-sm")
-                        ui.item_label(" · ".join(x for x in (entry.get("environment") or "no environment",
+                        ui.item_label(" · ".join(x for x in (entry.get("case") and f"Case {entry['case']}",
+                                                             entry.get("environment") or "no environment",
                                                              support.age_text(entry.get("when", "")))
                                                  if x)).props("caption")
                     with ui.item_section().props("side"):
@@ -2195,7 +2433,8 @@ class ClientPage:
             self.stop_btn.set_visibility(False)
         self._render_results(force=True)
         if self.run_results:
-            path = runner.save_results(self.run_results, WS.settings, f"{c.name}_{reqs[0].name}")
+            path = runner.save_results(self.run_results, WS.settings, (f"case-{self.case_no}_" if self.case_no
+                                                                      else "") + f"{c.name}_{reqs[0].name}")
             failed = sum(1 for r in self.run_results if not r.passed)
             stopped = " (stopped early)" if self.run_cancel.is_set() else ""
             ui.notify(f"Run finished{stopped}: {len(self.run_results) - failed} passed, {failed} failed. "
@@ -3609,6 +3848,7 @@ def start(port: int, show: bool = True) -> None:
     global WS, PORT
     PORT = port
     WS = Workspace()
+    team.turn_on_key_check()  # git refuses commits with a real key in a request file
     app.add_static_files(LOGO_URL, ASSETS)
 
     @app.get("/healthz")

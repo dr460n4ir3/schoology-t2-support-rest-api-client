@@ -302,7 +302,18 @@ knowledge of any company tool, and nothing about one belongs in this repo.
   The app never reads the connection files, so it never sees database passwords.
 - Output is kept in memory only (not logged), since sign-in tools can print sensitive details.
 
+### Cases
+- When the app opens it asks for the **case #** and the **district** (environment). **New district** makes an
+  environment from an existing one's setup (address and keys only); **Another set of keys** adds a second
+  login for the same district (named `District · Label`). **Quick request** skips the case.
+- The case # labels Recent lookups, *Copy for ticket* and Bulk Runner result files. Districts stay on each
+  computer (`restclient/cases.py`).
+
 ### Keys, secrets and privacy
+- **No keys in requests**: Save is refused when a key, token or password is typed into a request or collection,
+  with a **Move to my environment** button that swaps in a `{{variable}}`. git also refuses a commit with a key
+  in a request file (`.githooks/pre-commit`, turned on by the app each time it starts), and GitHub's tests fail
+  if one still gets through.
 - **Keychain**: values marked secret (🔒 on the Environments tab) and auth secrets (consumer/client secret,
   password, token) are stored in the Mac Keychain (entries named *Schoology API Client* in Keychain Access) or
   Windows Credential Manager. The environment file only says `"keychain": true`. Older files with plain-text
@@ -343,6 +354,8 @@ restclient/
   launcher.py             Database: run sign-in commands, list/open connection files
   tester.py               Collection Tester: file checks, and sends the GET requests with an environment
   cleaner.py              Collection Cleaner: swaps ids typed into URLs for {{variables}}
+  key_guard.py            keeps keys out of requests: blocks Save and commits, moves keys to the environment
+  cases.py                case #s, district names, new districts made from an existing environment
   secret_store.py         keys/secrets in the Mac Keychain / Windows Credential Manager
   redact.py               hides keys, secrets and tokens in anything copied, saved, logged or sent to the AI
   support.py              error tips, copy for ticket, connection test, recent lookups, data attachments

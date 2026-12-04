@@ -99,10 +99,11 @@ def key_fields(data, limit: int = 15) -> list[tuple[str, str]]:
 
 
 def ticket_text(title: str, environment: str, rr: engine.ResolvedRequest, res: engine.Result,
-                auth_type: str = "", hide_personal: bool = True) -> str:
+                auth_type: str = "", hide_personal: bool = True, case: str = "") -> str:
     """A summary to paste into a ticket. Keys and secrets are always hidden; personal data unless
     hide_personal=False (the "Show personal data" setting, for internal tickets)."""
-    lines = [f"Request: {res.method or rr.method} {title}",
+    lines = [f"Case: {case}"] if case else []
+    lines += [f"Request: {res.method or rr.method} {title}",
              f"Environment: {environment or '(none)'}",
              f"URL: {res.url or rr.url}",
              f"When: {datetime.now():%Y-%m-%d %H:%M} (local time)"]
@@ -238,13 +239,14 @@ def load_recent() -> list[dict]:
 
 
 def record_lookup(request: Request, c: Collection | None, env: Environment | None, res: engine.Result,
-                  previous: dict | None = None) -> None:
+                  previous: dict | None = None, case: str = "") -> None:
     """Remember a sent request under Recent. previous = the Recent entry it was re-run from (keeps its name/ids)."""
     baked, used = bake(request, c, env)
     data = baked.to_dict()
     same_lookup = previous is not None and previous.get("request", {}).get("url") == data["url"]
     entry = {
         "when": datetime.now().isoformat(timespec="seconds"),
+        "case": case,
         "environment": env.name if env else "",
         "environment_id": env.id if env else "",
         "collection_id": c.id if c else "",

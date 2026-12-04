@@ -66,6 +66,24 @@ def repo() -> Path | None:
     return folder.parent if folder is not None and git_exe() else None
 
 
+HOOKS = ".githooks"
+
+
+def turn_on_key_check(root: Path | None = None) -> bool:
+    """Make git run .githooks/pre-commit, which refuses a commit with a real key in a request file.
+
+    Works for GitHub Desktop and Terminal alike. Returns True when it is on."""
+    root = root or repo()
+    if root is None or not (root / HOOKS / "pre-commit").is_file():
+        return False
+    try:
+        if _git("config", "--local", "--get", "core.hooksPath", cwd=root).stdout.strip() == HOOKS:
+            return True
+        return _git("config", "--local", "core.hooksPath", HOOKS, cwd=root).returncode == 0
+    except UpdateError:
+        return False
+
+
 def _need_repo() -> Path:
     root = repo()
     if root is None:
