@@ -7,9 +7,10 @@ A lightweight Postman replacement for the PS SYG Support team. Written in Python
   **Schoology API v1**, **OneRoster 1.1** and **OneRoster 1.2**. Imports and exports Postman collections.
 - **Environments**: one per district / SIS connection (base URLs, IDs, credentials). Secret values are masked.
 - **Auth**: OAuth 1.0 (HMAC-SHA1 / HMAC-SHA256 / PLAINTEXT), OAuth 2.0 client credentials (tokens fetched,
-  cached and refreshed automatically), Bearer, Basic, API key. An environment can **override** the
-  collection's auth, so one OneRoster collection works for PowerSchool SIS (OAuth 2) *and* Infinite Campus
-  1.1 (OAuth 1 HMAC-SHA256).
+  cached and refreshed automatically), Bearer (typed in, or **fetched by sending a "get token" request first**,
+  like a Postman token script; set up for you when an imported Postman script saved the token), Basic, API
+  key. An environment can **override** the collection's auth, so one OneRoster collection works for
+  PowerSchool SIS (OAuth 2) *and* Infinite Campus 1.1 (OAuth 1 HMAC-SHA256).
 - **All pages**: pulls every page of a OneRoster list (`limit`/`offset`, `Link: next`, `X-Total-Count`).
 - **Bulk Runner**: run one or more requests once per CSV row, with expected-status checks, values saved from
   responses (chained into the next request), 429 retry and an Excel-friendly results CSV.
@@ -308,7 +309,7 @@ knowledge of any company tool, and nothing about one belongs in this repo.
   **Add a district connection** lists every `{{variable}}` the chosen collection's requests use (address and
   keys first, then ids such as `sourcedId_term`, which can be left blank for later), so its requests are ready
   to send. **Another set of keys** adds a second login for the same connection (`... (Admin)`). Example
-  environments are never listed as districts. **Skip: quick request** skips the case.
+  environments are listed last; each person can hide any from their own case list (*Hide this one*). **Skip: quick request** skips the case.
 - The case # labels Recent lookups, *Copy for ticket* and Bulk Runner result files. Districts stay on each
   computer (`restclient/cases.py`).
 

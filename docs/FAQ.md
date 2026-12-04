@@ -78,6 +78,14 @@ warning shows which ones still need a value.
 No. Sign-in is set once on the collection (**⋯ → Variables, auth & description**), and every request in it
 uses it. The keys themselves come from your environment.
 
+**The collection uses a Bearer token. Where does the token come from?**
+In Postman, a "get token" request had a script that saved the token for the other requests. The app does that
+for you: collection **⋯ → Variables, auth & description → Auth**, set **Get the token from** to that request
+(e.g. *Get token*), then **Save**. Every request now sends it first and uses its token, and gets a new one when
+it runs out. Nothing to paste. Collections imported from Postman with such a script are set up this way already.
+If it says the response has no token, send the token request once, see where the token is (e.g. `data.token`)
+and type that in **Token field**.
+
 **How do I get every page of a OneRoster list?**
 Turn on **All pages** next to Send.
 
@@ -108,11 +116,15 @@ One district's values for one collection: its `domain`, keys and ids. In the cas
 No. They're collections (systems). When you add a district connection you pick the district *and* the
 collection, and the form asks for every `{{variable}}` that collection's requests use. So
 `{{domain}}/ims/oneroster/rostering/v1p2/terms/{{sourcedId_term}}` is filled from it with no typing in the
-request. The example environments (marked *example*) are never listed as districts.
+request. Your own connections are listed first; the example environments (marked *example*) last.
 
 **Do I make a new environment for every case?**
 No. Add each district connection once and reuse it for every case with that district. Done it before: just
 pick it. New district or new collection: **Add a district connection**.
+
+**Can I hide environments I don't use from the case list?**
+Yes. Pick one and click **Hide this one**, or on the Environments tab use **⋮ → Hide from the case list**.
+It's only for you and nothing is deleted. **Show hidden** brings them back.
 
 **Same district and collection, but I need different keys.**
 Pick it, then **Another set of keys**. It copies the other values and asks only for the new keys.
@@ -264,6 +276,7 @@ It only appears when there's something new. It also needs a git copy, not a ZIP.
 | **429 Too Many Requests** | Too fast. Wait, or raise the delay in the Bulk Runner |
 | **5xx** | A problem on the API's side. Try again later |
 | **SSL or certificate error** | On the company network, turn on **Settings (⚙) → Use system certificates**, then restart |
+| **Bearer: the token is empty** | Set **Get the token from** on the collection's Auth tab (see *Bearer token* above) |
 | **Orange variable warning** | A `{{variable}}` has no value. Add it to the environment or type it in |
 | **Push says "Invalid username or token"** | Sign in again in GitHub Desktop (**Settings → Accounts**) or run `gh auth login` |
 | **Push says 403** | Ask the repo owner for Write access |

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from .models import KV, Auth, Collection, Environment, Folder, Request, new_id
 
 _POSTMAN_TO_OAUTH1 = {"consumerKey": "consumer_key", "consumerSecret": "consumer_secret", "token": "access_token",
@@ -16,6 +18,7 @@ class ImportReport:
         self.folders = 0
         self.scripts_skipped = 0
         self.notes: list[str] = []
+        self.token_setters: dict[str, tuple[str, str]] = {}  # variable -> (request name, path in its response)
 
     def __str__(self) -> str:
         msg = f"Imported {self.requests} request(s) in {self.folders} folder(s)."
@@ -25,6 +28,44 @@ class ImportReport:
         if self.notes:
             msg += " " + " ".join(sorted(set(self.notes)))
         return msg
+
+
+# pm.environment.set("token", jsonData.access_token) / pm.collectionVariables.set('t', pm.response.json().data.token)
+_SET_VAR = re.compile(r"""pm\.(?:environment|collectionVariables|globals|variables)\.set\(\s*["']([^"']+)["']\s*,"""
+                      r"""\s*([^;\n]+?)\)\s*;?\s*$""", re.M)
+
+
+def _response_path(expr: str) -> str:
+    """'jsonData.data["token"]' -> 'data.token'; '' when it isn't a simple read of the JSON response."""
+    expr = re.sub(r"""\[\s*["']([^"']+)["']\s*\]""", r".\1", expr.strip())
+    expr = re.sub(r"\[\s*(\d+)\s*\]", r".\1", expr)
+    m = re.fullmatch(r"(?:pm\.response\.json\(\)|JSON\.parse\(\s*responseBody\s*\)|[A-Za-z_$][\w$]*)((?:\.[\w$]+)*)",
+                     expr)
+    return m.group(1).lstrip(".") if m else ""
+
+
+def _token_setters(item: dict, name: str, report: ImportReport) -> None:
+    for e in item.get("event") or []:
+        if not isinstance(e, dict) or e.get("listen") != "test":
+            continue
+        code = e.get("script", {}).get("exec") or ""
+        code = "\n".join(code) if isinstance(code, list) else str(code)
+        for var, expr in _SET_VAR.findall(code):
+            if re.search(r"token|bearer|jwt", var, re.I):
+                report.token_setters.setdefault(var, (name, _response_path(expr)))
+
+
+def _wire_bearer(c: Collection, report: ImportReport) -> None:
+    """Bearer {{token}} filled by a Postman script: send that request for the token instead."""
+    def wire(a: Auth) -> None:
+        m = re.fullmatch(r"\s*\{\{\s*([^{}]+?)\s*\}\}\s*", a.token or "") if a.type == "bearer" else None
+        if m and m.group(1) in report.token_setters and not a.token_from:
+            a.token_from, a.token_field = report.token_setters[m.group(1)]
+            report.notes.append(f"The bearer token is fetched by sending '{a.token_from}' first, like the Postman "
+                                f"script did.")
+    wire(c.auth)
+    for _, r in c.walk():
+        wire(r.auth)
 
 
 def detect(data: dict) -> str:
@@ -139,6 +180,7 @@ def _request_from_postman(item: dict, report: ImportReport, inherited: Auth | No
         r.body_mode, r.body = "json", _json.dumps(body.get("graphql") or {}, indent=2)
     if any(e.get("script", {}).get("exec") for e in item.get("event") or [] if isinstance(e, dict)):
         report.scripts_skipped += 1
+        _token_setters(item, r.name, report)
     report.requests += 1
     return r
 
@@ -182,6 +224,7 @@ def import_collection(data: dict) -> tuple[Collection, ImportReport]:
         auth=auth,
         items=_items_from_postman(data.get("item"), report, None),
     )
+    _wire_bearer(c, report)
     return c, report
 
 

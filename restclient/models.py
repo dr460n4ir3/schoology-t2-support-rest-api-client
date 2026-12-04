@@ -61,6 +61,8 @@ class Auth:
     type: str = "inherit"
     # bearer
     token: str = ""
+    token_from: str = ""  # name of a request in the collection that returns the token (like a Postman token script)
+    token_field: str = ""  # where the token is in that response, e.g. access_token or data.token (blank: found for you)
     # basic
     username: str = ""
     password: str = ""
@@ -100,7 +102,10 @@ class Auth:
             "oauth1": ["consumer_key", "consumer_secret", "access_token", "token_secret", "signature_method", "realm"],
             "oauth2": ["token_url", "client_id", "client_secret", "scope", "client_auth"],
         }.get(self.type, [])
-        return {"type": self.type, **{k: getattr(self, k) for k in relevant}}
+        out = {"type": self.type, **{k: getattr(self, k) for k in relevant}}
+        if self.type == "bearer":
+            out.update({k: getattr(self, k) for k in ("token_from", "token_field") if getattr(self, k)})
+        return out
 
     def secret_values(self) -> list[str]:
         return [v for v in (self.token, self.password, self.key_value, self.consumer_secret,

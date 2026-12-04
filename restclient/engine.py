@@ -45,11 +45,16 @@ class ResolvedRequest:
     form: list[tuple[str, str]] = field(default_factory=list)
     auth: Auth = field(default_factory=lambda: Auth(type="none"))
     name: str = ""
+    token_request: "ResolvedRequest | None" = None  # bearer token comes from this request (auth.token_from)
 
     def unresolved(self) -> set[str]:
         texts = [self.url, self.body] + [x for kv in self.params + self.headers + self.form for x in kv]
-        texts += [str(v) for k, v in self.auth.to_dict().items() if k != "type"]
-        return {m.group(1) for t in texts for m in VAR_RE.finditer(t or "")}
+        texts += [str(v) for k, v in self.auth.to_dict().items() if k not in ("type", "token")
+                  or not self.auth.token_from]
+        found = {m.group(1) for t in texts for m in VAR_RE.finditer(t or "")}
+        if self.token_request is not None:
+            found |= self.token_request.unresolved()
+        return found
 
     def describe(self, mask_secrets: bool = True) -> str:
         """Human-readable preview (used by 'Preview' buttons and the AI)."""
@@ -63,6 +68,8 @@ class ResolvedRequest:
             lines.append(f"  auth   OAuth 1.0 ({a.signature_method}), consumer key {mask(a.consumer_key, 6)}")
         elif a.type == "oauth2":
             lines.append(f"  auth   OAuth 2.0 client credentials, client id {mask(a.client_id, 6)}, token URL {a.token_url}")
+        elif a.type == "bearer" and a.token_from:
+            lines.append(f"  auth   Bearer token from the request '{a.token_from}'")
         elif a.type == "bearer":
             lines.append(f"  auth   Bearer {mask(a.token)}")
         elif a.type == "basic":
@@ -81,8 +88,19 @@ def mask(value: str, keep: int = 10) -> str:
     return value if len(value) <= keep else value[:keep] + "…"
 
 
+def find_request(collection: Collection | None, name: str) -> Request | None:
+    """A request in the collection by name, or by 'Folder/Name'."""
+    name = (name or "").strip()
+    if not collection or not name:
+        return None
+    for trail, r in collection.walk():
+        if r.name.strip() == name or "/".join(trail + [r.name]).strip() == name:
+            return r
+    return None
+
+
 def resolve(request: Request, collection: Collection | None = None, environment: Environment | None = None,
-            extra: dict | None = None) -> ResolvedRequest:
+            extra: dict | None = None, _getting_token: bool = False) -> ResolvedRequest:
     scope = build_scope(collection, environment, extra)
 
     def s(text: str) -> str:
@@ -93,6 +111,13 @@ def resolve(request: Request, collection: Collection | None = None, environment:
         url = "https://" + url
 
     auth = effective_auth(request, collection, environment)
+    token_req = None
+    if auth.type == "bearer" and auth.token_from:
+        found = find_request(collection, auth.token_from)
+        if _getting_token or found is request:
+            auth = Auth(type="none")  # the token request itself is sent without the token it gets
+        elif found is not None:
+            token_req = resolve(found, collection, environment, extra, _getting_token=True)
     # Credentials never contain leading/trailing spaces, but copy-pasted keys often do (-> 401)
     auth_data = {k: (s(v).strip() if k != "type" else v) for k, v in auth.to_dict().items()}
     resolved_auth = Auth.from_dict(auth_data, auth.type)
@@ -111,6 +136,7 @@ def resolve(request: Request, collection: Collection | None = None, environment:
         form=pairs(request.form) if request.body_mode in ("urlencoded", "form") else [],
         auth=resolved_auth,
         name=request.name,
+        token_request=token_req,
     )
 
 
@@ -118,7 +144,7 @@ def resolve(request: Request, collection: Collection | None = None, environment:
 # OAuth 2.0 client-credentials tokens (cached until shortly before they expire)
 # --------------------------------------------------------------------------------------
 _token_cache: dict[tuple, tuple[str, float]] = {}
-_token_lock = threading.Lock()
+_token_lock = threading.RLock()  # re-entrant: a token request may itself use OAuth 2.0
 
 
 def _token_key(a: Auth) -> tuple:
@@ -160,6 +186,66 @@ def get_oauth2_token(a: Auth, settings: Settings, session: requests.Session, for
             raise AuthError(f"OAuth 2.0 token response had no access_token: {resp.text[:500]}") from exc
         expires_in = float(payload.get("expires_in") or 3600)
         _token_cache[key] = (token, time.time() + max(expires_in - 60, 30))
+        redact.register(token)
+        return token
+
+
+_TOKEN_NAMES = ("access_token", "accessToken", "token", "id_token", "jwt", "bearer", "bearerToken")
+
+
+def _find_token(data, path: str):
+    from .runner import get_path  # runner imports engine
+    if path:
+        return get_path(data, path)
+    if isinstance(data, str):
+        return data
+    if isinstance(data, dict):
+        for k in _TOKEN_NAMES:
+            if isinstance(data.get(k), str):
+                return data[k]
+        for v in data.values():  # one level down, e.g. {"data": {"token": "..."}}
+            if isinstance(v, dict):
+                found = _find_token(v, "")
+                if found:
+                    return found
+    return None
+
+
+def get_request_token(rr: ResolvedRequest, settings: Settings, session: requests.Session,
+                      force: bool = False) -> str:
+    """Bearer token from another request (auth.token_from), like a Postman 'get token' script. Cached."""
+    a, tr = rr.auth, rr.token_request
+    if tr is None:
+        raise AuthError(f"Bearer: there is no request named '{a.token_from}' in this collection to get the "
+                        f"token from. Check the name on the collection's Auth tab.")
+    key = ("request", tr.method, tr.url, tr.body, tuple(tr.params), tuple(tr.headers), tuple(tr.form),
+           tuple(sorted(tr.auth.to_dict().items())), a.token_field)
+    with _token_lock:
+        cached = _token_cache.get(key)
+        if cached and not force and cached[1] > time.time():
+            return cached[0]
+        res = send(tr, settings, session)
+        what = f"Getting the token with the request '{a.token_from}'"
+        if res.error:
+            raise AuthError(f"{what} failed: {res.error}")
+        if res.status >= 400:
+            raise AuthError(f"{what} failed: HTTP {res.status} {res.text[:500]}")
+        data = res.json()
+        if data is None:
+            text = res.text.strip().strip('"')
+            data = text if text and not re.search(r"\s", text) else None
+        token = _find_token(data, a.token_field) if data is not None else None
+        if not isinstance(token, (str, int)) or not str(token).strip():
+            where = a.token_field or "access_token / token"
+            raise AuthError(f"{what}: its response has no {where}. Send that request to see where the token is, "
+                            f"then put that place (e.g. data.token) in 'Token field' on the Auth tab.")
+        token = str(token).strip()
+        expires = data.get("expires_in") if isinstance(data, dict) else None
+        try:
+            life = float(expires) if expires else 1800.0
+        except (TypeError, ValueError):
+            life = 1800.0
+        _token_cache[key] = (token, time.time() + max(life - 60, 30))
         redact.register(token)
         return token
 
@@ -241,8 +327,12 @@ def prepare(rr: ResolvedRequest, settings: Settings, session: requests.Session,
 
     a = rr.auth
     auth_obj = None
-    if a.type == "bearer" and a.token:
-        headers.setdefault("Authorization", f"Bearer {a.token}")
+    if a.type == "bearer":
+        token = get_request_token(rr, settings, session, force_new_token) if a.token_from else a.token
+        if not token:
+            raise AuthError("Bearer: the token is empty. Fill in its {{variable}} in your environment, or on the "
+                            "collection's Auth tab pick the request that gets the token ('Get the token from').")
+        headers.setdefault("Authorization", f"Bearer {token}")
     elif a.type == "basic":
         auth_obj = HTTPBasicAuth(a.username, a.password)
     elif a.type == "apikey" and a.key_name:
@@ -282,6 +372,7 @@ def _redirect_target(rr: ResolvedRequest, resp: requests.Response) -> ResolvedRe
         body_mode=rr.body_mode if keep_body else "none",
         body=rr.body if keep_body else "", form=rr.form if keep_body else [],
         auth=rr.auth if same_host else Auth(type="none"), name=rr.name,
+        token_request=rr.token_request if same_host else None,
     )
 
 
@@ -307,7 +398,8 @@ def send(rr: ResolvedRequest, settings: Settings, session: requests.Session | No
             prep = prepare(current, settings, session)
             env = session.merge_environment_settings(prep.url, {}, None, settings.verify_ssl, None)
             resp = session.send(prep, timeout=settings.timeout_seconds, allow_redirects=False, **env)
-            if resp.status_code == 401 and current.auth.type == "oauth2" and not retried_token:
+            fetched = current.auth.type == "oauth2" or (current.auth.type == "bearer" and current.auth.token_from)
+            if resp.status_code == 401 and fetched and not retried_token:
                 retried_token = True  # token may have been revoked/expired early: get a fresh one once
                 prep = prepare(current, settings, session, force_new_token=True)
                 resp = session.send(prep, timeout=settings.timeout_seconds, allow_redirects=False, **env)

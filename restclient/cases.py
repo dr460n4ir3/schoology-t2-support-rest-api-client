@@ -5,8 +5,8 @@ computer. A district usually has several: "Springfield USD · Schoology API",
 "Springfield USD · OneRoster", or a second set of keys such as "Springfield USD · OneRoster (Admin)".
 
 A district connection is made for one collection (OneRoster, eSchoolPLUS, PS SIS...): it holds every
-{{variable}} that collection's requests use, so they're ready to send. The bundled example environments are not
-districts and are never listed as one.
+{{variable}} that collection's requests use, so they're ready to send. The bundled example environments are listed
+last in the case window.
 """
 
 from __future__ import annotations

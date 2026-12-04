@@ -75,7 +75,8 @@ def find_vars(text: str) -> set[str]:
 
 
 def auth_strings(auth: Auth) -> list[str]:
-    return [str(v) for k, v in auth.to_dict().items() if k != "type"]
+    skip = {"type", "token_from", "token_field"} | ({"token"} if auth.token_from else set())
+    return [str(v) for k, v in auth.to_dict().items() if k not in skip]
 
 
 def effective_auth(request: Request, collection: Collection | None, environment: Environment | None) -> Auth:
@@ -90,16 +91,22 @@ def effective_auth(request: Request, collection: Collection | None, environment:
 
 
 def request_variables(request: Request, collection: Collection | None = None,
-                      environment: Environment | None = None) -> set[str]:
+                      environment: Environment | None = None, _seen: bool = False) -> set[str]:
     """Every {{variable}} a request needs, including ones used by its (inherited) auth."""
     texts = [request.url, request.body]
     for kv in request.params + request.headers + request.form:
         if kv.enabled:
             texts += [kv.key, kv.value]
-    texts += auth_strings(effective_auth(request, collection, environment))
+    auth = effective_auth(request, collection, environment)
+    texts += auth_strings(auth)
     found: set[str] = set()
     for t in texts:
         found |= find_vars(t)
+    if auth.type == "bearer" and auth.token_from and collection and not _seen:
+        for trail, r in collection.walk():  # the request that gets the token needs its values too
+            if r is not request and auth.token_from.strip() in (r.name.strip(), "/".join(trail + [r.name])):
+                found |= request_variables(r, collection, environment, _seen=True)
+                break
     return {v for v in found if not v.startswith("$")}
 
 

@@ -273,8 +273,9 @@ class AuthEditor:
     """Pick an auth type and fill in its fields. {{variables}} are allowed everywhere."""
 
     def __init__(self, auth: Auth, on_change=None, allowed: list[str] | None = None,
-                 inherit_label: str = "Inherit from parent", inherit_hint=None):
+                 inherit_label: str = "Inherit from parent", inherit_hint=None, token_requests=None):
         self.auth = auth
+        self.token_requests = token_requests or (lambda: [])  # request names a bearer token can come from
         self.on_change = on_change or (lambda: None)
         self.allowed = allowed or list(AUTH_TYPES)
         self.inherit_label = inherit_label
@@ -317,7 +318,29 @@ class AuthEditor:
                 elif a.type == "none":
                     ui.label("No Authorization header is added.").classes("text-grey-7 text-sm")
                 elif a.type == "bearer":
-                    self._field("token", "Token", secret=True)
+                    names = sorted((n for n in dict.fromkeys(self.token_requests()) if n),  # likely ones first
+                                   key=lambda n: not re.search(r"token|auth|login|sign.?in", n, re.I))
+                    if a.token_from and a.token_from not in names:
+                        names.append(a.token_from)
+                    options = {"": "I fill it in (a {{variable}} or pasted)",
+                               **{n: f"Send '{n}' first and use its token" for n in names}}
+                    ui.select(options, value=a.token_from or "", label="Get the token from",
+                              with_input=True, new_value_mode="add-unique",
+                              on_change=lambda e: (self._set("token_from", e.value or ""), self.render())) \
+                        .props("dense outlined").classes("w-full") \
+                        .tooltip("Like Postman's 'get token' request + script: pick the request that returns the "
+                                 "token. It's sent for you, and again when the token runs out.")
+                    if a.token_from:
+                        ui.label(f"The app sends '{a.token_from}' first and uses the token from its response. "
+                                 "Nothing to paste.").classes("text-grey-7 text-sm")
+                        self._field("token_field", "Token field (optional)",
+                                    hint="Where the token is in that response, e.g. access_token or data.token. "
+                                         "Blank: found for you.")
+                        ui.button("Forget cached tokens", icon="refresh",
+                                  on_click=lambda: (engine.clear_token_cache(), ui.notify("Token cache cleared"))) \
+                            .props("flat dense no-caps")
+                    else:
+                        self._field("token", "Token", secret=True, hint="e.g. {{token}}, set in your environment")
                 elif a.type == "basic":
                     self._field("username", "Username")
                     self._field("password", "Password", secret=True)
@@ -456,6 +479,8 @@ class ClientPage:
         case = state.get("case") if isinstance(state.get("case"), dict) else {}
         self.case_no: str = case.get("no", "")  # the support case being worked on ("" = quick request)
         self.case_chosen = bool(case)  # False: ask "which case?" when the page opens
+        # environments this person chose to hide from the case list (this computer only; nothing hidden by default)
+        self.hidden_envs: set[str] = set(state.get("hidden_environments") or [])
         self._ready = False  # ignore change events fired while the page is still being built
 
         self.build()
@@ -966,9 +991,14 @@ class ClientPage:
         save_ui_state(case={"no": case_no})
         self.update_case_button()
 
-    def district_options(self) -> dict[str, str]:
-        """District connections for the case window: the example environments are kinds of connection, not districts."""
-        return {e.id: e.name for e in WS.environments if not cases.is_template(e)}
+    def district_options(self, show_hidden: bool = False) -> dict[str, str]:
+        """Environments for the case window: your own first, the example ones last; minus any you hid."""
+        return {e.id: e.name for e in sorted(WS.environments, key=cases.is_template)
+                if show_hidden or e.id not in self.hidden_envs}
+
+    def set_env_hidden(self, env_id: str, hidden: bool) -> None:
+        (self.hidden_envs.add if hidden else self.hidden_envs.discard)(env_id)
+        save_ui_state(hidden_environments=sorted(self.hidden_envs))
 
     async def open_case_dialog(self) -> None:
         """Which case, and which district connection (environment)? Or a quick request with no case."""
@@ -990,8 +1020,43 @@ class ClientPage:
                                 label="District · connection (e.g. Springfield USD · OneRoster)",
                                 on_change=lambda e: pick.update(env=e.value)) \
                 .props("outlined dense options-dense").classes("w-full")
-            ui.label("Each district has its own address and keys for each system (Schoology, its SIS). They are "
-                     "kept only on this computer.").classes("text-xs text-grey-7")
+            view = {"all": False}
+
+            def refresh_list() -> None:
+                env_sel.options = self.district_options(view["all"])
+                if env_sel.value not in env_sel.options:
+                    env_sel.value = None
+                env_sel.update()
+                hidden_row.refresh()
+
+            def hide_picked() -> None:
+                if not pick["env"]:
+                    ui.notify("Pick the one to hide first", type="warning")
+                    return
+                self.set_env_hidden(pick["env"], True)
+                ui.notify("Hidden from your case list. 'Show hidden' brings it back.", timeout=4000)
+                refresh_list()
+
+            @ui.refreshable
+            def hidden_row() -> None:
+                hidden = [e for e in WS.environments if e.id in self.hidden_envs]
+                with ui.row().classes("w-full items-center gap-2"):
+                    ui.label("Each district has its own address and keys for each system (Schoology, its SIS). "
+                             "Kept only on this computer.").classes("text-xs text-grey-7 flex-grow")
+                    ui.button("Hide this one", icon="visibility_off", on_click=hide_picked) \
+                        .props("flat dense no-caps size=sm color=grey-8") \
+                        .tooltip("Hide it from your case list (only on this computer). Nothing is deleted.")
+                    if hidden:
+                        ui.switch(f"Show hidden ({len(hidden)})", value=view["all"],
+                                  on_change=lambda e: (view.update(all=e.value), refresh_list())) \
+                            .props("dense size=sm").classes("text-xs")
+                        if view["all"]:
+                            for e in hidden:
+                                ui.button(f"Unhide {e.name}", icon="visibility",
+                                          on_click=lambda _, i=e.id: (self.set_env_hidden(i, False), refresh_list())) \
+                                    .props("flat dense no-caps size=sm")
+
+            hidden_row()
 
             async def add(same_connection: bool) -> None:
                 source = WS.environment_by_id(pick["env"]) if same_connection else None
@@ -1000,7 +1065,7 @@ class ClientPage:
                     return
                 env = await self.new_district_dialog(source)
                 if env is not None:
-                    env_sel.options = self.district_options()
+                    env_sel.options = self.district_options(view["all"])
                     env_sel.value = env.id
                     env_sel.update()
 
@@ -1333,7 +1398,8 @@ class ClientPage:
                 with ui.tab_panel("Auth"):
                     ui.label("Requests set to 'Inherit' use this, unless the selected environment has an auth "
                              "override.").classes("text-sm text-grey-7")
-                    AuthEditor(work.auth, allowed=[k for k in AUTH_TYPES if k != "inherit"])
+                    AuthEditor(work.auth, allowed=[k for k in AUTH_TYPES if k != "inherit"],
+                               token_requests=lambda: [r.name for _, r in work.walk()])
                 with ui.tab_panel("Description"):
                     ui.textarea(value=work.description, on_change=lambda e: setattr(work, "description", e.value)) \
                         .props("outlined autogrow").classes("w-full")
@@ -1479,7 +1545,9 @@ class ClientPage:
                 with self.form_holder:
                     self.form_editor = KVEditor([], self.mark_dirty, add_label="Add field")
             with ui.tab_panel("Auth").classes("p-3"):
-                self.auth_editor = AuthEditor(self.current.auth, self.mark_dirty, inherit_hint=self.inherit_hint)
+                self.auth_editor = AuthEditor(self.current.auth, self.mark_dirty, inherit_hint=self.inherit_hint,
+                                              token_requests=lambda: [r.name for _, r in self.collection().walk()]
+                                              if self.collection() else [])
             with ui.tab_panel("Notes").classes("p-3"):
                 self.notes = ui.textarea(placeholder="What this request is for, gotchas, ticket links…",
                                          on_change=self.on_notes_change).props("outlined autogrow").classes("w-full")
@@ -2863,6 +2931,10 @@ class ClientPage:
                 with ui.button(icon="more_vert").props("flat round"):
                     with ui.menu():
                         ui.menu_item("Duplicate (e.g. for another district)", lambda: self.duplicate_environment(work))
+                        ui.menu_item("Show in the case list" if work.id in self.hidden_envs else
+                                     "Hide from the case list",
+                                     lambda: (self.set_env_hidden(work.id, work.id not in self.hidden_envs),
+                                              ui.notify("Updated your case list"), self.edit_environment(work)))
                         ui.menu_item("Export for Postman", lambda: ui.download.content(
                             json.dumps(postman.export_environment(work), indent=2).encode(),
                             f"{work.name}.postman_environment.json"))
@@ -2880,7 +2952,9 @@ class ClientPage:
                      "e.g. Infinite Campus OneRoster 1.1 = OAuth 1.0 HMAC-SHA256 while PowerSchool uses OAuth 2.0.") \
                 .classes("text-xs text-grey-7")
             AuthEditor(work.auth, inherit_label="No override (use the collection's auth)",
-                       inherit_hint=lambda: "Requests use their collection's auth.")
+                       inherit_hint=lambda: "Requests use their collection's auth.",
+                       token_requests=lambda: [r.name for c in WS.collections for _, r in c.walk()
+                                               if "token" in r.name.lower() or "auth" in r.name.lower()])
 
     def save_environment(self, work: Environment) -> None:
         original = WS.environment_by_id(work.id)

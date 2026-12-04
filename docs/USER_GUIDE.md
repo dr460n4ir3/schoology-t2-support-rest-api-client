@@ -126,6 +126,8 @@ The top bar now shows **Case 01234567** and the connection. Everything you do is
 **Recent** lookups, **Copy for ticket** and Bulk Runner results. Click the case button to switch to the next
 case, or to switch to the district's other collection (e.g. from OneRoster to Schoology).
 
+- **Too many in the list?** Pick one and click **Hide this one**. It's only hidden from *your* case list
+  (nothing is deleted). Turn on **Show hidden** to see or unhide them. Nothing is hidden unless you hide it.
 - **Same district and collection, different keys** (e.g. admin keys): pick it, click **Another set of
   keys**, and fill in the keys. It shows as e.g. *Springfield USD · OneRoster (Admin)*.
 - **Just a quick lookup?** Click **Skip: quick request** (top right of the window). No case # needed, and
@@ -296,8 +298,11 @@ Use `{{variables}}` for ids and keys, never real values. Then share it the usual
 2. In the app, click the **Import** icon (next to *Collections*, top of the left side) and pick the file.
    It's saved into `collections/`.
 3. Run **Tools → Collection Cleaner** on it, then click **Apply**.
-4. Run **Tools → Collection Tester**: click **Check files**, then **Run test**.
-5. Share it with GitHub Desktop (above).
+4. **Bearer token from a "get token" request?** If Postman used a script to save the token, the import sets it
+   up for you. If not: collection **⋯ → Variables, auth & description → Auth → Get the token from**, pick
+   the request that gets the token, then **Save**. The app sends it first and uses its token.
+5. Run **Tools → Collection Tester**: click **Check files**, then **Run test**.
+6. Share it with GitHub Desktop (above).
 
 GitHub runs automatic checks on every push. A collection with a real key or a broken file fails the check.
 
@@ -347,6 +352,7 @@ Your app folder is `C:\Users\<you>\SchoologyAPIClient` (Windows) or `/Users/<you
 | --- | --- |
 | The app won't open, or opens an old version | Click ⏻ (top right) to stop it, then start it again |
 | Orange warning about variables | Add the missing values to your environment, or type them in |
+| "Bearer: the token is empty" | Collection **⋯ → Variables, auth & description → Auth → Get the token from**: pick the request that gets the token |
 | 401 Unauthorized | The keys are wrong or expired. Check them on the Environments tab and click **Test connection** |
 | 403 Forbidden | The keys work but don't have permission for that call |
 | 404 Not Found | The id doesn't exist in that district, or the URL is wrong |
