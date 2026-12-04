@@ -22,8 +22,8 @@ BODY_MODES = {
 AUTH_TYPES = {
     "inherit": "Inherit from parent",
     "none": "No auth",
-    "oauth1": "OAuth 1.0 (Schoology, OneRoster 1.1)",
-    "oauth2": "OAuth 2.0 client credentials (OneRoster 1.2, PowerSchool)",
+    "oauth1": "OAuth 1.0 (Schoology, Infinite Campus OneRoster 1.1)",
+    "oauth2": "OAuth 2.0 client credentials (OneRoster 1.1 and 1.2)",
     "bearer": "Bearer token",
     "basic": "Basic auth",
     "apikey": "API key",

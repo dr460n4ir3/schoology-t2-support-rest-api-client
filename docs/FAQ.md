@@ -276,6 +276,7 @@ It only appears when there's something new. It also needs a git copy, not a ZIP.
 | **429 Too Many Requests** | Too fast. Wait, or raise the delay in the Bulk Runner |
 | **5xx** | A problem on the API's side. Try again later |
 | **SSL or certificate error** | On the company network, turn on **Settings (⚙) → Use system certificates**, then restart |
+| **"wants a scope"** | The app tries the standard OneRoster scopes for you. If the district uses its own, add a variable `scope` with it to your district connection (Environments tab) |
 | **Bearer: the token is empty** | Set **Get the token from** on the collection's Auth tab (see *Bearer token* above) |
 | **Orange variable warning** | A `{{variable}}` has no value. Add it to the environment or type it in |
 | **Push says "Invalid username or token"** | Sign in again in GitHub Desktop (**Settings → Accounts**) or run `gh auth login` |

@@ -121,6 +121,8 @@ def resolve(request: Request, collection: Collection | None = None, environment:
     # Credentials never contain leading/trailing spaces, but copy-pasted keys often do (-> 401)
     auth_data = {k: (s(v).strip() if k != "type" else v) for k, v in auth.to_dict().items()}
     resolved_auth = Auth.from_dict(auth_data, auth.type)
+    if resolved_auth.type == "oauth2" and not resolved_auth.scope:
+        resolved_auth.scope = s("{{scope}}").strip() if "scope" in scope else ""  # a district's own scope
     redact.register(*resolved_auth.secret_values())
 
     def pairs(items):
@@ -147,16 +149,53 @@ _token_cache: dict[tuple, tuple[str, float]] = {}
 _token_lock = threading.RLock()  # re-entrant: a token request may itself use OAuth 2.0
 
 
+_scope_found: dict[tuple, str] = {}  # token server -> the standard scope it accepted (when none was set)
+_OR_SCOPES = ("roster-core.readonly", "roster.readonly", "roster-demographics.readonly")
+
+
 def _token_key(a: Auth) -> tuple:
     return (a.token_url, a.client_id, a.client_secret, a.scope, a.client_auth)
+
+
+def _scopes_to_try(url: str) -> list[str]:
+    """Standard OneRoster scopes, for token servers that refuse a request without one: all together, then
+    one by one. The version comes from the request URL (v1p1 / v1p2); unknown: both."""
+    versions = [v for v in ("v1p2", "v1p1") if v in (url or "")] or ["v1p2", "v1p1"]
+    out = []
+    for v in versions:
+        each = [f"https://purl.imsglobal.org/spec/or/{v}/scope/{s}" for s in _OR_SCOPES]
+        out += [" ".join(each), *each]
+    return out
+
+
+def _needs_scope(resp: requests.Response) -> bool:
+    return resp.status_code in (400, 401, 403) and "scope" in (resp.text or "").lower()
 
 
 def clear_token_cache() -> None:
     with _token_lock:
         _token_cache.clear()
+        _scope_found.clear()
 
 
-def get_oauth2_token(a: Auth, settings: Settings, session: requests.Session, force: bool = False) -> str:
+def _post_token(a: Auth, scope: str, settings: Settings, session: requests.Session) -> requests.Response:
+    data = {"grant_type": "client_credentials"}
+    if scope:
+        data["scope"] = scope
+    basic = None
+    if a.client_auth == "body":
+        data.update(client_id=a.client_id, client_secret=a.client_secret)
+    else:
+        basic = HTTPBasicAuth(a.client_id, a.client_secret)
+    try:
+        return session.post(a.token_url, data=data, auth=basic, headers={"Accept": "application/json"},
+                            timeout=settings.timeout_seconds, verify=settings.verify_ssl)
+    except requests.RequestException as exc:
+        raise AuthError(f"OAuth 2.0 token request to {a.token_url} failed: {exc}") from exc
+
+
+def get_oauth2_token(a: Auth, settings: Settings, session: requests.Session, force: bool = False,
+                     url: str = "") -> str:
     if not a.token_url:
         raise AuthError("OAuth 2.0: the Token URL is empty.")
     key = _token_key(a)
@@ -164,19 +203,20 @@ def get_oauth2_token(a: Auth, settings: Settings, session: requests.Session, for
         cached = _token_cache.get(key)
         if cached and not force and cached[1] > time.time():
             return cached[0]
-        data = {"grant_type": "client_credentials"}
-        if a.scope:
-            data["scope"] = a.scope
-        basic = None
-        if a.client_auth == "body":
-            data.update(client_id=a.client_id, client_secret=a.client_secret)
-        else:
-            basic = HTTPBasicAuth(a.client_id, a.client_secret)
-        try:
-            resp = session.post(a.token_url, data=data, auth=basic, headers={"Accept": "application/json"},
-                                timeout=settings.timeout_seconds, verify=settings.verify_ssl)
-        except requests.RequestException as exc:
-            raise AuthError(f"OAuth 2.0 token request to {a.token_url} failed: {exc}") from exc
+        scope = a.scope or _scope_found.get(key, "")
+        resp = _post_token(a, scope, settings, session)
+        if not a.scope and _needs_scope(resp):  # the server wants a scope and none was set: find it
+            first = resp
+            for scope in _scopes_to_try(url):
+                resp = _post_token(a, scope, settings, session)
+                if resp.status_code < 400:
+                    _scope_found[key] = scope
+                    break
+            else:
+                raise AuthError("The district's token server wants a scope, and it refused the standard OneRoster "
+                                "scopes. Ask the district which scope their OneRoster app has, then add a variable "
+                                "named scope with that value to your district connection (Environments tab). "
+                                f"Server said: HTTP {first.status_code} {first.text[:300]}")
         if resp.status_code >= 400:
             raise AuthError(f"OAuth 2.0 token request failed: HTTP {resp.status_code} {resp.text[:500]}")
         try:
@@ -350,7 +390,7 @@ def prepare(rr: ResolvedRequest, settings: Settings, session: requests.Session,
             realm=a.realm or None,
         )
     elif a.type == "oauth2":
-        token = get_oauth2_token(a, settings, session, force=force_new_token)
+        token = get_oauth2_token(a, settings, session, force=force_new_token, url=rr.url)
         headers.setdefault("Authorization", f"Bearer {token}")
 
     req = requests.Request(rr.method, rr.url, headers=dict(headers), params=params,

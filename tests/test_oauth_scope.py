@@ -1,0 +1,91 @@
+"""OAuth 2.0 token servers that refuse a request without a scope: the standard OneRoster scope is found for you."""
+
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs
+
+import pytest
+
+from restclient import engine
+from restclient.config import Settings
+from restclient.models import Auth, Collection, Environment, KV, Request
+
+GOOD = "https://purl.imsglobal.org/spec/or/v1p1/scope/roster-core.readonly"
+ASKED: list[str] = []
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def _reply(self, code, data):
+        body = json.dumps(data).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):
+        form = parse_qs(self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode())
+        scope = (form.get("scope") or [""])[0]
+        ASKED.append(scope)
+        if scope == GOOD:
+            self._reply(200, {"access_token": "tok", "expires_in": 600})
+        else:
+            self._reply(400, {"error": "invalid_scope",
+                              "error_description": "The scope parameter was not included in the request"})
+
+    def do_GET(self):
+        ok = self.headers.get("Authorization") == "Bearer tok"
+        self._reply(200 if ok else 401, {"users": []})
+
+
+@pytest.fixture()
+def base():
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    ASKED.clear()
+    engine.clear_token_cache()
+    yield f"http://127.0.0.1:{srv.server_port}"
+    srv.shutdown()
+
+
+def _setup(base, scope_var=""):
+    c = Collection(name="OneRoster 1.1", auth=Auth(type="oauth2", token_url="{{token_url}}",
+                                                    client_id="{{client_id}}", client_secret="{{client_secret}}"),
+                   items=[Request(name="Users", url="{{base}}/ims/oneroster/v1p1/users")])
+    env = Environment(name="Noor · OneRoster 1.1", variables=[
+        KV("base", base), KV("token_url", base + "/token"), KV("client_id", "id"),
+        KV("client_secret", "s", secret=True)] + ([KV("scope", scope_var)] if scope_var else []))
+    return c, env
+
+
+def test_scope_is_found_and_remembered(base):
+    c, env = _setup(base)
+    _, res = engine.execute(c.items[0], c, env, Settings())
+    assert res.status == 200, res.error
+    assert ASKED[0] == "" and ASKED[-1] == GOOD and all("v1p1" in s for s in ASKED[1:])  # version from the URL
+    engine._token_cache.clear()  # token ran out: the scope that worked is used straight away
+    ASKED.clear()
+    engine.execute(c.items[0], c, env, Settings())
+    assert ASKED == [GOOD]
+
+
+def test_scope_from_the_district_connection(base):
+    c, env = _setup(base, scope_var=GOOD)
+    _, res = engine.execute(c.items[0], c, env, Settings())
+    assert res.status == 200 and ASKED == [GOOD]
+
+
+def test_clear_message_when_no_standard_scope_works(base):
+    c, env = _setup(base, scope_var="")
+    c.items[0].url = "{{base}}/other/api"
+    global GOOD
+    old, GOOD = GOOD, "custom-scope"
+    try:
+        _, res = engine.execute(c.items[0], c, env, Settings())
+    finally:
+        GOOD = old
+    assert "add a variable named scope" in res.error
