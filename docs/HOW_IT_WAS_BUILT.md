@@ -121,7 +121,7 @@ Every front end calls `engine.execute(request, collection, environment, settings
      OAuth 1.0 for another.
    - Fills `{{variables}}` into the URL, params, headers, body and auth.
 2. **Prepare** (`engine.prepare`): builds a `requests` request and adds auth:
-   - **OAuth 1.0**: HMAC-SHA1, HMAC-SHA256 or PLAINTEXT signing (Schoology, Infinite Campus 1.1).
+   - **OAuth 1.0**: HMAC-SHA1, HMAC-SHA256 or PLAINTEXT signing (Schoology; older OneRoster 1.1 servers).
    - **OAuth 2.0 client credentials**: fetches a token from `token_url`, caches it until it expires, then
      fetches a new one (OneRoster on PowerSchool and others).
    - **Bearer**, **Basic** and **API key**.

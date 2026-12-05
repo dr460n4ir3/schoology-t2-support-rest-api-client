@@ -351,7 +351,7 @@ class AuthEditor:
                               on_change=lambda e: self._set("key_in", e.value)).props("dense outlined")
                 elif a.type == "oauth1":
                     ui.label("Two-legged OAuth 1.0. Schoology: HMAC-SHA1 (or PLAINTEXT). "
-                             "OneRoster 1.1 (e.g. Infinite Campus): HMAC-SHA256.").classes("text-grey-7 text-sm")
+                             "Some older OneRoster 1.1 servers: HMAC-SHA256.").classes("text-grey-7 text-sm")
                     self._field("consumer_key", "Consumer key", hint="e.g. {{schoology_consumer_key}}")
                     self._field("consumer_secret", "Consumer secret", secret=True)
                     ui.select(OAUTH1_SIGNATURES, value=a.signature_method or "HMAC-SHA1", label="Signature method",
@@ -1128,7 +1128,9 @@ class ClientPage:
                 secret = (have.secret if have else False) or cases.is_secret(key)
                 value = have.value if have and not secret and not is_unset(have.value) else ""
                 state["values"][key] = value
-                hint = " (e.g. https://district.example.com)" if cases.is_address(key) and not value else ""
+                hint = (" (e.g. https://server/ims/oneroster/v1p1: the full address from the SIS)"
+                        if "oneroster" in key.lower() else
+                        " (e.g. https://district.example.com)") if cases.is_address(key) and not value else ""
                 ui.input("{{" + key + "}}" + (" 🔒" if secret else hint), value=value, password=secret,
                          password_toggle_button=secret,
                          on_change=lambda e, k=key: state["values"].__setitem__(k, e.value or "")) \
@@ -1165,6 +1167,13 @@ class ClientPage:
                     ui.notify("Type the district name", type="warning")
                 elif address and not any(state["values"][k].strip() for k in address):
                     ui.notify("Type the district's own address: " + " or ".join(address), type="warning")
+                elif not state.get("warned") and any(
+                        "oneroster" in k.lower() and v.strip() and "/oneroster" not in v.lower()
+                        for k, v in state["values"].items()):
+                    state["warned"] = True  # second click saves anyway
+                    ui.notify("The OneRoster address usually ends with the API path, e.g. "
+                              "https://server/ims/oneroster/v1p1. Copy the full address from the district's SIS, "
+                              "or click Save again to keep it.", type="warning", multi_line=True, timeout=10000)
                 else:
                     d.submit(True)
 
@@ -2949,7 +2958,7 @@ class ClientPage:
             KVEditor(work.variables, secrets=True, key_label="Variable", add_label="Add variable")
             ui.label("Auth override (optional)").classes("font-semibold mt-4")
             ui.label("Use this when a district's SIS needs a different auth method than the collection default, "
-                     "e.g. Infinite Campus OneRoster 1.1 = OAuth 1.0 HMAC-SHA256 while PowerSchool uses OAuth 2.0.") \
+                     "e.g. an older OneRoster 1.1 server that still signs with OAuth 1.0 HMAC-SHA256.") \
                 .classes("text-xs text-grey-7")
             AuthEditor(work.auth, inherit_label="No override (use the collection's auth)",
                        inherit_hint=lambda: "Requests use their collection's auth.",

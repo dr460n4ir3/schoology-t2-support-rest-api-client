@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from . import cleaner, privacy, redact
+from . import cleaner, privacy, redact, support
 from . import collection_files as cf
 from .config import Settings
 from .engine import execute, new_session
@@ -136,7 +136,7 @@ def skip_reason(r: Request, c: Collection, env: Environment | None) -> str:
     return ""
 
 
-def judge(status: int | None, error: str | None) -> tuple[str, str]:
+def judge(status: int | None, error: str | None, url: str = "") -> tuple[str, str]:
     """(outcome, plain message) for a response."""
     if error:
         if "token request" in error.lower() or "oauth" in error.lower():
@@ -151,7 +151,7 @@ def judge(status: int | None, error: str | None) -> tuple[str, str]:
     if status == 403:
         return FAIL, "403: these keys aren't allowed to do this (or the URL is for another district)."
     if status == 404:
-        return WARN, "404 not found: the id in your environment may not exist here, or the URL is wrong."
+        return WARN, "404 " + support.not_found_tip(url)
     if status in (400, 422):
         return WARN, f"{status}: the server didn't accept it. Check the params and body."
     if status == 405:
@@ -188,7 +188,7 @@ def run_tests(c: Collection, reqs: list[tuple[str, Request]], env: Environment |
                     time.sleep(2 * attempt)
                     continue
                 break
-            outcome, message = judge(out.status, out.error)
+            outcome, message = judge(out.status, out.error, out.url or rr.url)
             refused = refused + 1 if out.status == 401 or (out.error and outcome == FAIL
                                                            and message.startswith("Sign-in")) else 0
             hide = secrets + rr.auth.secret_values()

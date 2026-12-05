@@ -10,6 +10,7 @@ import threading
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urlparse
 
 from . import engine, privacy, redact, vault
 from .config import Settings, app_home
@@ -18,6 +19,30 @@ from .variables import auth_strings, build_scope, effective_auth, find_vars, req
 
 
 # ================================================================== error tips ===
+_OR_LISTS = {"orgs", "schools", "users", "students", "teachers", "classes", "courses", "academicsessions", "terms",
+             "gradingperiods", "enrollments", "demographics"}
+
+
+def not_found_tip(url: str) -> str:
+    """Why a 404 happened, from the address: a OneRoster list with no API path, or a list that isn't there."""
+    path = urlparse(url or "").path.rstrip("/")
+    parts = path.lower().split("/")
+    last, before = parts[-1], (parts[-2] if len(parts) > 1 else "")
+    nested = before not in ("", "oneroster", "rostering") and not re.fullmatch(r"v\d+p\d+", before)
+    if len(parts) > 1 and parts[1] in _OR_LISTS:  # e.g. https://server/orgs: right after the domain
+        return ("Nothing at this address: oneroster_base_url is missing the API path. Use the full address "
+                "from the district's SIS, e.g. https://server/ims/oneroster/v1p1 (PowerSchool).")
+    if "/oneroster" not in path.lower():
+        return "Not found: that id doesn't exist here (or it belongs to another district), or the URL path is wrong."
+    if last in _OR_LISTS and nested:
+        return ("Not found: that id doesn't exist here (or it belongs to another district), or this SIS doesn't "
+                "offer this list.")
+    if last in _OR_LISTS:
+        return ("Nothing at this address. This list has no id, so the address is wrong: check oneroster_base_url "
+                "against the district's SIS, and that the district's OneRoster API is turned on.")
+    return "Not found: that id doesn't exist here (or it belongs to another district), or the URL path is wrong."
+
+
 def error_tip(res: engine.Result, auth_type: str = "") -> str:
     """One line on what a failed call means and what to try next ('' for a success)."""
     if res.error:
@@ -51,7 +76,7 @@ def error_tip(res: engine.Result, auth_type: str = "") -> str:
                                                    if auth_type == "oauth1" else ".")),
         403: ("The credentials work but aren't allowed to do this. The API app may lack this permission, or "
               "the user is in a school the key can't see."),
-        404: "Not found: that id doesn't exist here (or it belongs to another district), or the URL path is wrong.",
+        404: not_found_tip(res.url),
         405: "This server doesn't allow that method on this URL: check GET/POST/PUT.",
         409: "Conflict: it already exists or clashes with another record (e.g. a duplicate unique id).",
         415: "The server doesn't accept that body format: check the Content-Type and body type.",

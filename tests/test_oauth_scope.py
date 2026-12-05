@@ -89,3 +89,14 @@ def test_clear_message_when_no_standard_scope_works(base):
     finally:
         GOOD = old
     assert "add a variable named scope" in res.error
+
+
+def test_404_tips_from_the_address():
+    from restclient.support import not_found_tip
+    assert "missing the API path" in not_found_tip("https://sis.example.test/orgs")
+    assert "missing the API path" in not_found_tip("https://sis.example.test/schools/s1/classes")
+    assert "address is wrong" in not_found_tip("https://sis.example.test/ims/oneroster/v1p1/orgs")
+    assert "address is wrong" in not_found_tip("https://x.test/campus/api/ims/oneroster/rostering/v1p2/users")
+    assert "doesn't offer this list" in not_found_tip("https://sis.example.test/ims/oneroster/v1p1/schools/s1/terms")
+    assert "that id doesn't exist" in not_found_tip("https://sis.example.test/ims/oneroster/v1p1/users/u1")
+    assert "missing the API path" not in not_found_tip("https://api.schoology.com/v1/users")

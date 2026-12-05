@@ -9,8 +9,8 @@ A lightweight Postman replacement for the PS SYG Support team. Written in Python
 - **Auth**: OAuth 1.0 (HMAC-SHA1 / HMAC-SHA256 / PLAINTEXT), OAuth 2.0 client credentials (tokens fetched,
   cached and refreshed automatically), Bearer (typed in, or **fetched by sending a "get token" request first**,
   like a Postman token script; set up for you when an imported Postman script saved the token), Basic, API
-  key. An environment can **override** the collection's auth, so one OneRoster collection works for
-  PowerSchool SIS (OAuth 2) *and* Infinite Campus 1.1 (OAuth 1 HMAC-SHA256).
+  key. OAuth 2.0 finds the standard OneRoster scope by itself when a server requires one. An environment can
+  **override** the collection's auth, e.g. for an older OneRoster 1.1 server that still uses OAuth 1.0.
 - **All pages**: pulls every page of a OneRoster list (`limit`/`offset`, `Link: next`, `X-Total-Count`).
 - **Bulk Runner**: run one or more requests once per CSV row, with expected-status checks, values saved from
   responses (chained into the next request), 429 retry and an Excel-friendly results CSV.
