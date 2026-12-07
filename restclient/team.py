@@ -182,6 +182,13 @@ def _secret_name(name) -> bool:
     return any(w in n for w in _SECRET_WORDS) and n not in ("token_url", "token_type", "grant_type")
 
 
+def secret_variable(name) -> bool:
+    """A collection variable whose name says it holds a key. token_url and the like are addresses, not keys."""
+    n = str(name or "").lower().replace("-", "_")
+    return (any(w in n for w in ("secret", "password", "token", "key"))
+            and n not in ("token_url", "token_type", "grant_type"))
+
+
 def _json_secrets(value, out: list[str]) -> None:
     if isinstance(value, dict):
         for k, v in value.items():
@@ -201,7 +208,7 @@ def secrets_in(data: dict) -> list[str]:
     bad += [h.get("key") for h in data.get("headers") or [] if isinstance(h, dict)
             and _SECRET_HEADER.match(str(h.get("key", ""))) and _real(h.get("value"))]
     bad += [v.get("key") for v in data.get("variables") or [] if isinstance(v, dict) and _real(v.get("value"))
-            and any(w in str(v.get("key", "")).lower() for w in ("secret", "password", "token", "key"))]
+            and secret_variable(v.get("key", ""))]
     for where in ("params", "form"):
         bad += [f"{where} {v.get('key')}" for v in data.get(where) or [] if isinstance(v, dict)
                 and _secret_name(v.get("key")) and _real(v.get("value"))]

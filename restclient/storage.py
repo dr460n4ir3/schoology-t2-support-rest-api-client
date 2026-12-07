@@ -17,7 +17,7 @@ import shutil
 from pathlib import Path
 
 from . import collection_files as cf
-from . import privacy, redact, secret_store, vault
+from . import key_guard, privacy, redact, secret_store, vault
 from .config import Settings, app_home, resource_dir
 from .models import Collection, Environment
 from .variables import is_unset
@@ -101,6 +101,7 @@ class Store:
     def __init__(self, settings: Settings):
         self.settings = settings
         self.load_errors: list[str] = []
+        self.cleaned: list[str] = []  # keys found typed into the shared request files and swapped for {{variables}}
         self._kept: dict[str, str] = {}  # collection secrets already in the keychain (account -> value)
         self._bodies: dict[str, str] | None = None  # "<collection id>/<request id>" -> body with personal data
 
@@ -162,8 +163,22 @@ class Store:
         """Deleted collections/requests are copied here (outside any git folder) so a mis-click is recoverable."""
         return app_home() / "trash" / "collections"
 
+    def _clean_shared_files(self, folder: Path) -> None:
+        """The shared folder goes to GitHub, so no file in it may keep a real key. One typed into a file (by hand,
+        by an older version, or pulled from a teammate) is swapped for a {{variable}} before the file is read."""
+        if not self.settings.uses_team_collections:
+            return
+        try:
+            self.cleaned = key_guard.clean_folder(folder)[0]
+        except OSError as exc:
+            log.warning("Could not check the request files for keys: %s", exc)
+            return
+        if self.cleaned:
+            log.info("Swapped %d key(s) typed into the shared request files for variables", len(self.cleaned))
+
     def load_collections(self) -> list[Collection]:
         folder = self.settings.collections_path
+        self._clean_shared_files(folder)
         out, seen = [], set()
         for path in sorted(folder.iterdir(), key=lambda p: p.name.lower()):
             if not cf.is_collection_dir(path):

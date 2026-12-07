@@ -20,6 +20,7 @@ export PATH="$(pwd)/.venv/bin:$PATH"
     --add-data "examples:examples" \
     --add-data "restclient/assets:restclient/assets" \
     --add-data "collections:collections" \
+    --add-data "docs/APP_GUIDE.md:docs" \
     --add-data "build_repo.txt:." \
     run_app.py || fail
 echo

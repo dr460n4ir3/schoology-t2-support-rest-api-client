@@ -35,6 +35,8 @@ class Workspace:
     def reload(self) -> None:
         self.store = Store(self.settings)
         self.collections = self.store.load_collections()
+        # keys just taken out of the shared request files: kept until the screen has told the user (ui.say_cleaned)
+        self.cleaned = getattr(self, "cleaned", []) + self.store.cleaned
         self.version = getattr(self, "version", 0) + 1
         self.environments = self.store.load_environments()
 

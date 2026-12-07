@@ -98,7 +98,7 @@ software portal or python.org. On Windows, tick **"Add python.exe to PATH"** dur
 **Stuck? Click ? (top right).** The **Guide** opens inside the app: what each part is for, the steps for
 each job, and what the common errors mean. Type a word in its search box to find a topic. Click **Show me
 where** and the app opens the right tab and puts a red box around the button. Each area also has its own
-small **?** that opens the Guide at that topic.
+small **?** that opens the Guide at that topic. Its text is in [APP_GUIDE.md](APP_GUIDE.md).
 
 ---
 
@@ -304,6 +304,7 @@ Use `{{variables}}` for ids and keys, never real values. Then share it the usual
 1. In Postman, click **…** next to the collection, then **Export → Collection v2.1 → Export**.
 2. In the app, click the **Import** icon (next to *Collections*, top of the left side) and pick the file.
    It's saved into `collections/`.
+   Any keys in the file are swapped for `{{variables}}` on import, so they never reach GitHub.
 3. Run **Tools → Collection Cleaner** on it, then click **Apply**.
 4. **Bearer token from a "get token" request?** If Postman used a script to save the token, the import sets it
    up for you. If not: collection **⋯ → Variables, auth & description → Auth → Get the token from**, pick
@@ -340,8 +341,10 @@ You can also check under **Settings (⚙) → Check for updates**.
 - **Save is blocked** when a key, token or password is typed into a request or collection. Click **Move to my
   environment** and the app puts the key in your environment (with the lock on) and the `{{variable}}` in the
   request. Or click **Go back** and fix it yourself.
-- **Commits are blocked too.** If a request file with a key in it is committed (GitHub Desktop or Terminal),
-  git refuses and lists the file and field. The app turns this check on each time it starts.
+- **Keys can't stay in request files.** If one gets into a file anyway (typed by hand, or from an older
+  version), the app swaps it for a `{{variable}}` by itself: when it opens, when you click ↻, on import and
+  when you commit (GitHub Desktop or Terminal). It tells you which ones. Put your own values in your district
+  connection. Only a key typed inside a request's body text is left for you: the commit stops and names it.
 - Keep district names, student ids and notes about real people out of request names and descriptions.
 - Keys are hidden in anything copied, saved, logged or sent to the AI.
 - **Personal data** (names, emails, birth dates) shows in responses for internal tickets. A red line says when
@@ -368,6 +371,7 @@ Your app folder is `C:\Users\<you>\SchoologyAPIClient` (Windows) or `/Users/<you
 | Push says 403 or permission denied | Ask the repo owner for Write access |
 | Error mentions SAML or SSO | On github.com: profile → **Settings → Applications**, then **Grant** next to the org |
 | A request file won't load | The app names the file. Fix it, or discard the change in GitHub Desktop |
+| GitHub's check fails: "Real keys or passwords in request files" | Open the app: it swaps every key in the shared request files for a `{{variable}}` and tells you which. Commit and push the changed files in GitHub Desktop, then ask the district for new keys: the old ones were on GitHub. Without opening the app: `.venv/bin/python -m restclient.key_guard --clean` (Windows: `.venv\Scripts\python -m restclient.key_guard --clean`) |
 | Where are my CSV results? | **Bulk Runner → Saved runs** |
 | I deleted something by mistake | Not pushed yet: discard the change in GitHub Desktop. Otherwise, check `SchoologyAPIClient/trash` |
 | How do I stop the app? | Click ⏻ (top right) |

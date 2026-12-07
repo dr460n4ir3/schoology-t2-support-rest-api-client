@@ -56,7 +56,7 @@ def _setup(base, scope_var=""):
     c = Collection(name="OneRoster 1.1", auth=Auth(type="oauth2", token_url="{{token_url}}",
                                                     client_id="{{client_id}}", client_secret="{{client_secret}}"),
                    items=[Request(name="Users", url="{{base}}/ims/oneroster/v1p1/users")])
-    env = Environment(name="Noor · OneRoster 1.1", variables=[
+    env = Environment(name="Springfield USD · OneRoster 1.1", variables=[
         KV("base", base), KV("token_url", base + "/token"), KV("client_id", "id"),
         KV("client_secret", "s", secret=True)] + ([KV("scope", scope_var)] if scope_var else []))
     return c, env

@@ -68,3 +68,9 @@ def test_key_and_secret_move_to_the_body_when_the_header_is_refused(server):
 def test_a_wrong_secret_still_says_what_the_server_said(server):
     result = _send(server, "wrong")
     assert result.status is None and "invalid_client" in result.error
+
+
+def test_a_wrong_secret_is_tried_in_the_body_only_once(server):
+    for _ in range(3):
+        assert "invalid_client" in _send(server, "wrong").error
+    assert POSTS == ["header", "body", "header", "header"]  # 3 Sends: one extra attempt in all, not three

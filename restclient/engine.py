@@ -150,6 +150,7 @@ _token_lock = threading.RLock()  # re-entrant: a token request may itself use OA
 
 
 _body_found: set = set()  # token servers that only take the key/secret in the form body
+_body_tried: set = set()  # keys already tried in the body once (never retried on every Send)
 _scope_found: dict[tuple, str] = {}  # token server -> the standard scope it accepted (when none was set)
 _OR_SCOPES = ("roster-core.readonly", "roster.readonly", "roster-demographics.readonly")
 
@@ -178,6 +179,7 @@ def clear_token_cache() -> None:
         _token_cache.clear()
         _scope_found.clear()
         _body_found.clear()
+        _body_tried.clear()
 
 
 def _post_token(a: Auth, scope: str, settings: Settings, session: requests.Session) -> requests.Response:
@@ -207,7 +209,11 @@ def get_oauth2_token(a: Auth, settings: Settings, session: requests.Session, for
             return cached[0]
         scope = a.scope or _scope_found.get(key, "")
         resp = _post_token(a, scope, settings, session)
-        if resp.status_code in (400, 401) and a.client_auth != "body" and key not in _body_found                 and not _needs_scope(resp):  # some servers want the key/secret in the body, not a Basic header
+        refused = resp.status_code in (400, 401) and not _needs_scope(resp)
+        if refused and a.client_auth != "body" and key not in _body_found and key not in _body_tried:
+            # Some servers want the key/secret in the body, not a Basic header. Tried once per set of keys, so a
+            # wrong key costs one extra attempt in all, not one on every Send (accounts lock after a few).
+            _body_tried.add(key)
             _body_found.add(key)
             retry = _post_token(a, scope, settings, session)
             if retry.status_code < 400 or _needs_scope(retry):

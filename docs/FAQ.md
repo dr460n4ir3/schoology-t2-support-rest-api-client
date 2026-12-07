@@ -209,10 +209,16 @@ Only ids and server addresses typed straight into URLs, like `building/12345678`
 **Can my keys end up on GitHub?**
 Not from your environment. Environments stay on your computer, encrypted, with the keys in the keychain.
 Keys only reach GitHub if someone types one straight into a request or collection instead of a
-`{{variable}}`. Three things stop that:
+`{{variable}}`. The app stops that by itself:
 1. **Save** refuses and offers **Move to my environment**.
-2. **Commit** refuses (GitHub Desktop or Terminal) and lists the file and field.
-3. GitHub's automatic check fails if one still gets through.
+2. **Import** from Postman swaps any keys in the file for `{{variables}}`.
+3. **Opening the app** (or clicking ↻) swaps any key found in the shared request files for a `{{variable}}`
+   and tells you which ones.
+4. **Commit** (GitHub Desktop or Terminal) does the same swap to the files being committed, so the key is
+   never sent.
+5. GitHub's automatic check is the last line. It only fails for a key inside a request's body text.
+
+The swapped keys are not kept anywhere. Put your own in your district connection.
 
 **Save says "Not saved: a key is typed into this request".**
 Click **Move to my environment**. The key goes into the environment picked at the top right, and the

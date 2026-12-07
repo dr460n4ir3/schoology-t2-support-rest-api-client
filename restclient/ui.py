@@ -722,6 +722,7 @@ class ClientPage:
                 self.build_cleaner_panel()
 
         ui.timer(0.5, self.poll_runner)
+        ui.timer(2, self.say_cleaned)  # keys the app took out of the shared files, on start and on any reload
         if self.team_enabled:
             ui.timer(2, self.team_tick)  # your own edits: local and quick
             ui.timer(600, lambda: self.refresh_team(fetch=True))  # teammates' changes: every 10 minutes
@@ -1270,7 +1271,7 @@ class ClientPage:
                 state["values"] = {}
                 if c is None:
                     return
-                connection, other = cases.collection_fields(c)
+                connection, other = cases.collection_fields(c, state["sign_in"])
                 connection = cases.with_sign_in_fields(connection, state["sign_in"])
                 other = [k for k in other if k not in connection]
                 if not connection and not other:
@@ -1559,6 +1560,16 @@ class ClientPage:
             self.update_runner_check()
         d.delete()
 
+    @staticmethod
+    def _clean_note(swapped: list[str], by_hand: list[str]) -> str:
+        note = ""
+        if swapped:
+            note += (f"\n{len(swapped)} key(s) in the file were swapped for {{{{variables}}}}. Put your own values "
+                     "in your district connection.")
+        if by_hand:
+            note += "\nFix by hand, a key inside a body: " + "; ".join(by_hand)
+        return note
+
     async def open_import(self) -> None:
         with self.dialog_host, ui.dialog() as d, ui.card().classes("w-[560px]"):
             ui.label("Import").classes("text-lg font-medium")
@@ -1580,14 +1591,18 @@ class ClientPage:
         kind = postman.detect(data)
         if kind == "postman-collection":
             c, report = postman.import_collection(data)
+            swapped, by_hand = key_guard.clean(c)  # keys never reach the shared files
             WS.save_collection(c)
-            ui.notify(f"{c.name}: {report}", type="positive", multi_line=True, timeout=10000)
+            ui.notify(f"{c.name}: {report}" + self._clean_note(swapped, by_hand), type="positive",
+                      multi_line=True, timeout=10000)
         elif kind == "restclient-collection":
             c = Collection.from_dict(data)
             if WS.collection_by_id(c.id):
                 c.id = Collection().id
+            swapped, by_hand = key_guard.clean(c)
             WS.save_collection(c)
-            ui.notify(f"Imported collection {c.name}", type="positive")
+            ui.notify(f"Imported collection {c.name}" + self._clean_note(swapped, by_hand), type="positive",
+                      multi_line=True, timeout=10000)
         elif kind == "postman-environment":
             env = postman.import_environment(data)
             WS.save_environment(env)
@@ -1606,6 +1621,23 @@ class ClientPage:
         self.refresh_collection_options()
         self.render_env_list.refresh()
 
+    def say_cleaned(self) -> None:
+        """Keys the app just took out of the shared request files (storage.Store._clean_shared_files)."""
+        told = self.__dict__.setdefault("_cleaned_told", set())
+        found = [x for x in WS.cleaned if x not in told]
+        if not found:
+            return
+        told.update(found)
+
+        def seen() -> None:  # stays on screen (and comes back after a page reload) until OK is clicked
+            WS.cleaned = [x for x in WS.cleaned if x not in found]
+
+        ui.notification(f"{len(found)} key(s) were typed into the shared request files. They were swapped for "
+                        "{{variables}} so they can't go to GitHub: " + "; ".join(found[:6])
+                        + ("..." if len(found) > 6 else "")
+                        + ". Put your own values in your district connection, then commit and push as usual.",
+                        type="warning", multi_line=True, timeout=None, close_button="OK", on_dismiss=seen)
+
     async def reload_all(self) -> None:
         if self.dirty and not await self.confirm("Reload?", "You have unsaved changes to the open request. "
                                                  "Reloading keeps them on screen but they are still unsaved."):
@@ -1616,6 +1648,7 @@ class ClientPage:
         self.refresh_collection_options()
         self.render_env_list.refresh()
         ui.notify("Reloaded collections and environments from disk")
+        self.say_cleaned()
 
     # ============================================================ request panel
     def build_request_panel(self) -> None:
@@ -4135,7 +4168,7 @@ def start(port: int, show: bool = True) -> None:
     global WS, PORT
     PORT = port
     WS = Workspace()
-    team.turn_on_key_check()  # git refuses commits with a real key in a request file
+    team.turn_on_key_check()  # git takes real keys out of request files as they are committed
     app.add_static_files(LOGO_URL, ASSETS)
 
     @app.get("/healthz")

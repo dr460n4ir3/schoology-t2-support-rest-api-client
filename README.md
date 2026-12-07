@@ -19,7 +19,7 @@ A lightweight Postman replacement for the PS SYG Support team. Written in Python
 - **Windows and Mac, no terminal needed**: double-click `Launch API Client.bat` (Windows) or
   `Launch API Client.command` (Mac), or hand out a stand-alone build (`.exe` / `.app`).
 
-Guides: [User Guide](docs/USER_GUIDE.md) (how to use it), [FAQ](docs/FAQ.md) (quick answers),
+Guides: [User Guide](docs/USER_GUIDE.md) (how to use it), [App Guide](docs/APP_GUIDE.md) (the help shown inside the app), [FAQ](docs/FAQ.md) (quick answers),
 [Postman comparison](docs/POSTMAN_COMPARISON.md) and [How It Was Built](docs/HOW_IT_WAS_BUILT.md) (how it works inside).
 
 ---
@@ -315,9 +315,10 @@ knowledge of any company tool, and nothing about one belongs in this repo.
 
 ### Keys, secrets and privacy
 - **No keys in requests**: Save is refused when a key, token or password is typed into a request or collection,
-  with a **Move to my environment** button that swaps in a `{{variable}}`. git also refuses a commit with a key
-  in a request file (`.githooks/pre-commit`, turned on by the app each time it starts), and GitHub's tests fail
-  if one still gets through.
+  with a **Move to my environment** button that swaps in a `{{variable}}`. A key that still ends up in a request
+  file is swapped for a `{{variable}}` by the app itself: when it opens or reloads the shared collections, on
+  import, and when the file is committed (`.githooks/pre-commit`, turned on by the app each time it starts).
+  GitHub's tests are the last check.
 - **Keychain**: values marked secret (🔒 on the Environments tab) and auth secrets (consumer/client secret,
   password, token) are stored in the Mac Keychain (entries named *Schoology API Client* in Keychain Access) or
   Windows Credential Manager. The environment file only says `"keychain": true`. Older files with plain-text
@@ -370,7 +371,8 @@ restclient/
   mcp_server.py           AI tools (MCP)
   cli.py                  command line
 collections/              the team's shared requests (one file each), edited in the app or by hand
-docs/                     USER_GUIDE.md, FAQ.md, POSTMAN_COMPARISON.md and HOW_IT_WAS_BUILT.md
+docs/                     USER_GUIDE.md, APP_GUIDE.md (the in-app Guide's text), FAQ.md, POSTMAN_COMPARISON.md
+                          and HOW_IT_WAS_BUILT.md
 examples/                 example environments, sample CSVs
 tests/test_core.py        tests against a local mock API (OAuth1/2, paging, runner, Postman)
 tests/test_assistant.py   local AI assistant + knowledge base (fake Ollama)

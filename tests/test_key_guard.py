@@ -62,7 +62,7 @@ def _git(*args, cwd):
     return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True)
 
 
-def test_git_refuses_a_commit_with_a_key(tmp_path, monkeypatch):
+def test_a_commit_takes_the_keys_out_and_only_a_key_in_body_text_stops_it(tmp_path, monkeypatch):
     empty = tmp_path / "gitconfig"
     empty.write_text("")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(empty))
@@ -88,14 +88,23 @@ def test_git_refuses_a_commit_with_a_key(tmp_path, monkeypatch):
     req.write_text(json.dumps(cf.request_to_file(_keyed_request(), strip_secrets=False)), encoding="utf-8")
     _git("add", ".", cwd=repo)
     done = _git("commit", "-m", "add", cwd=repo)
-    assert done.returncode != 0 and "NOT COMMITTED" in done.stderr
-    assert "OneRoster › Get access token: consumer_secret" in done.stderr or "consumer_secret" in done.stderr
+    assert done.returncode == 0  # committed, without the keys
+    assert "swapped for {{variables}}" in done.stderr and "client_secret" in done.stderr
+    sent = _git("show", "HEAD:collections/OneRoster/Get access token.json", cwd=repo).stdout
+    for text in (sent, req.read_text(encoding="utf-8"), done.stderr + done.stdout):
+        assert "abc123" not in text and "s3cret" not in text and "Bearer xyz" not in text
+    assert "{{client_secret}}" in sent and "{{consumer_secret}}" in sent and "{{authorization}}" in sent
+    assert team.secrets_in(json.loads(sent)) == []
+    assert _git("status", "--porcelain", cwd=repo).stdout.strip() == ""  # the file on disk matches what was sent
 
-    fixed = _keyed_request()
-    key_guard.move_to_env(key_guard.issues(fixed), Environment())
-    req.write_text(json.dumps(cf.request_to_file(fixed, strip_secrets=False)), encoding="utf-8")
+    body = Request(name="Log in", method="POST", url="{{base_url}}/login", body_mode="raw",
+                   body='{"password": "Hunter2!"}')  # inside body text: can't be swapped for you
+    other = repo / "collections" / "OneRoster" / "Log in.json"
+    other.write_text(json.dumps(cf.request_to_file(body, strip_secrets=False)), encoding="utf-8")
     _git("add", ".", cwd=repo)
-    assert _git("commit", "-m", "add", cwd=repo).returncode == 0
+    done = _git("commit", "-m", "add", cwd=repo)
+    assert done.returncode != 0 and "NOT COMMITTED" in done.stderr and "Hunter2!" not in done.stderr
+    assert "Log in" in done.stderr and "password" in done.stderr
 
 
 def test_hook_script_is_shipped():

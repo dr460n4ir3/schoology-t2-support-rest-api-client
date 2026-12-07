@@ -1,5 +1,6 @@
 #!/bin/sh
-# Stops a commit when a request file has a real key, password or token in it (restclient/key_guard.py).
+# Takes real keys, passwords and tokens out of the request files being committed, so none goes to GitHub
+# (restclient/key_guard.py). A key inside a request's body text can't be swapped: that stops the commit.
 # The app turns this on for its git copy (git config core.hooksPath .githooks).
 cd "$(git rev-parse --show-toplevel)" || exit 0
 for py in .venv/Scripts/python.exe .venv/bin/python; do

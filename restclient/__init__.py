@@ -1,7 +1,7 @@
 """Schoology T2 Support REST API client - a lightweight Postman replacement."""
 
 __author__ = "Stephen McNeilly"  # original author and maintainer
-__version__ = "1.6.0"  # raise it with every code change: 1.2.0 -> 1.2.1 (a fix) -> 1.3.0 (a new feature)
+__version__ = "1.7.0"  # raise it with every code change: 1.2.0 -> 1.2.1 (a fix) -> 1.3.0 (a new feature)
 APP_NAME = "Schoology API Client"
 APP_BYLINE = "Created by the Schoology T2 Support Team"
 

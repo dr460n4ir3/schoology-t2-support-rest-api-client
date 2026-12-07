@@ -79,6 +79,9 @@ def test_sign_in_is_set_by_the_district_connection():
     renamed = Collection(name="PS SIS rostering", auth=c.auth,  # any name: its OneRoster URLs give it away
                          items=[Request(name="Orgs", url="{{domain}}/ims/oneroster/v1p1/orgs")])
     assert cases.default_sign_in(renamed) == "oauth2"
+    renamed.items[0].auth = Auth(type="oauth1", consumer_key="k", consumer_secret="{{consumer_secret}}")
+    assert "consumer_secret" in cases.collection_fields(renamed)[0]  # as imported: its own OAuth 1.0 needs it
+    assert cases.collection_fields(renamed, "oauth2")[0] == ["domain", "token_url", "client_id", "client_secret"]
     assert cases.default_sign_in(Collection(name="Schoology API", auth=c.auth,
                                             items=[Request(name="Me", url="{{base_url}}/users/me")])) == ""
     assert cases.with_sign_in_fields(["domain"], "oauth2") == ["domain", "token_url", "client_id", "client_secret"]

@@ -94,7 +94,7 @@ the AI server and the Collection Tester all send requests through `engine.py`, s
 | `cleaner.py` | Collection Cleaner: swaps hard-coded ids and hosts for `{{variables}}` |
 | `key_guard.py` | Finds keys typed into requests, moves them to the environment, and runs the git commit check |
 | `cases.py` | Case #s and districts: names (`District · Label`) and new environments made from an existing one |
-| `guide.py` | The in-app Guide (the ? buttons): what each part of the app is for and the steps for each job, as plain text. **New to the code? Read this file first** |
+| `guide.py` | Reads `docs/APP_GUIDE.md` for the in-app Guide (the ? buttons). **New to the code? Read `docs/APP_GUIDE.md` first**: it says what each part of the app is for |
 | `postman.py` | Postman v2.1 import and export |
 | `support.py` | Error tips, Copy for ticket, connection test, recent lookups |
 | `updater.py` | Update check, `git pull` updates, last-updated time |
@@ -191,7 +191,9 @@ elsewhere. Older plain-text files are read and re-saved encrypted.
 | Personal data | `privacy.py` | Finds fields like `email`, `name_first`, `givenName`, `birthDate` by name. Always hidden in saved files and AI input. On screen and in copies, controlled by a setting, with a red warning line |
 | Delete my data | `local_data.py` | Lists and deletes recent lookups, results, bodies and matching downloads |
 | Key guard on save | `key_guard.py`, `ui.py` | Save is refused when a request or collection holds a real key; *Move to my environment* swaps in `{{variables}}` |
-| Key guard on commit | `.githooks/pre-commit`, `key_guard.py` | git refuses a commit with a real key in a request file; the app sets `core.hooksPath` on start (`team.turn_on_key_check`) |
+| Key guard on commit | `.githooks/pre-commit`, `key_guard.py` | `clean_staged` swaps real keys in the files being committed for `{{variables}}` (in the commit and on disk); only a key inside body text stops the commit. The app sets `core.hooksPath` on start (`team.turn_on_key_check`) |
+| Key guard on open | `storage.py` (`_clean_shared_files`), `key_guard.clean_folder` | Every load of the shared collections folder swaps real keys in its files for `{{variables}}` before reading them; values are dropped, never kept or logged |
+| Key guard on import | `ui.py` (`handle_import`), `key_guard.clean` | A Postman or app import is cleaned the same way before it is saved |
 | Share check | `collection_files.py`, `tester.py`, tests | A collection with a real key fails the file check and the CI tests |
 | AI limits | `mcp_server.py` | GET/HEAD/OPTIONS only and saved requests only, unless turned on; secrets never returned; responses truncated |
 | Write guard | `runner.py`, `tester.py` | Bulk runs that change data ask first; the tester never sends them |
@@ -309,7 +311,7 @@ Run them:
 | An auth type | Add it to `Auth` in `models.py`, sign it in `engine.prepare`, add an editor in `ui.py`'s `AuthEditor`, map it in `postman.py`, register its secrets with `redact.py`, and add a test |
 | A Tools menu page | Add an entry to `TOOLS` in `ui.py`, build its panel, and update the app guide in `assistant.py` |
 | An AI tool | Add a function in `mcp_server.py`; respect the write and ad-hoc switches |
-| Help for a new feature | Add or edit a `Topic` in `guide.py`. Put `self.help_button("topic id")` beside the new area in `ui.py`. To make **Show me where** point at a control, give it a `g-...` class and name it in the topic's `spot` |
+| Help for a new feature | Add or edit a `##` topic in `docs/APP_GUIDE.md` (keep its hidden `<!-- id: ... -->` line). Put `self.help_button("topic id")` beside the new area in `ui.py`. To make **Show me where** point at a control, give it a `g-...` class and name it in the topic's `spot` |
 | A personal-data field | Add its name in `privacy.py` |
 | A setting | Add a field to `Settings` in `config.py`; it is saved to `settings.json` automatically |
 

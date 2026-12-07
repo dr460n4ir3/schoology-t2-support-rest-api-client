@@ -66,22 +66,25 @@ def is_secret(key: str) -> bool:
     return bool(_SECRET.search(key))
 
 
-def _used_by(c: Collection) -> set[str]:
-    """Variables a collection's requests use that the collection itself doesn't give a value."""
-    used = set().union(*(request_variables(r, c) for _, r in c.walk())) if c.items else set()
-    for t in auth_strings(c.auth):
+def _used_by(c: Collection, sign_in: str = "") -> set[str]:
+    """Variables a collection's requests use that the collection itself doesn't give a value.
+    With a sign-in chosen for the connection, the collection's and requests' own OAuth isn't used, so the
+    variables only that needs (e.g. {{consumer_secret}} left by a Postman import) are left out."""
+    env = Environment(auth=sign_in_auth(sign_in)) if sign_in else None
+    used = set().union(*(request_variables(r, c, env) for _, r in c.walk())) if c.items else set()
+    for t in auth_strings(env.auth if env else c.auth):
         used |= find_vars(t)
     given = {v.key for v in c.variables if v.enabled and not is_unset(v.value)}
     return {v for v in used if not v.startswith("$")} - given
 
 
-def collection_fields(c: Collection) -> tuple[list[str], list[str]]:
+def collection_fields(c: Collection, sign_in: str = "") -> tuple[list[str], list[str]]:
     """Every {{variable}} the collection's requests use that the collection doesn't fill itself, in two groups:
     (address and keys, address first), (everything else, e.g. sourcedId_term).
 
     A district connection made for this collection fills them all, so its requests are ready to send:
     {{domain}}/ims/oneroster/rostering/v1p2/terms/{{sourcedId_term}} needs domain and sourcedId_term."""
-    used = sorted(_used_by(c), key=str.lower)
+    used = sorted(_used_by(c, sign_in), key=str.lower)
     connection = sorted((k for k in used if _CONNECTION.search(k) or is_secret(k)), key=lambda k: not is_address(k))
     return connection, [k for k in used if k not in connection]
 
@@ -90,7 +93,7 @@ def collection_fields(c: Collection) -> tuple[list[str], list[str]]:
 SIGN_IN = {
     "": "Same as the collection (or each request's Auth tab, like before)",
     "oauth2": "OAuth 2.0: token (auth) URL + key + secret. OneRoster, PowerSchool, Infinite Campus, Blackbaud",
-    "oauth1": "OAuth 1.0: key + secret, no token URL. Older keys (e.g. legacy Blackbaud)",
+    "oauth1": "OAuth 1.0 for OneRoster: key + secret, no token URL. Older keys (e.g. legacy Blackbaud)",
 }
 SIGN_IN_FIELDS = {"oauth2": ["token_url", "client_id", "client_secret"], "oauth1": ["client_id", "client_secret"]}
 
