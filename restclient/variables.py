@@ -80,7 +80,12 @@ def auth_strings(auth: Auth) -> list[str]:
 
 
 def effective_auth(request: Request, collection: Collection | None, environment: Environment | None) -> Auth:
-    """Request auth wins; 'inherit' falls back to the environment override, then the collection."""
+    """Request auth wins; 'inherit' falls back to the environment override, then the collection.
+    Except: a district connection's sign-in (OAuth 1.0 / 2.0) also beats a request's own OAuth sign-in, which
+    Postman imports copy onto every request. A request's 'No auth', Basic or Bearer is kept."""
+    signs_in = ("oauth1", "oauth2")
+    if environment and environment.auth.type in signs_in and request.auth.type in signs_in:
+        return environment.auth
     if request.auth.type != "inherit":
         return request.auth
     if environment and environment.auth.type != "inherit":

@@ -69,3 +69,22 @@ def test_ticket_text_starts_with_the_case():
     res = engine.Result(status=200, reason="OK", elapsed_ms=5, text="{}", method="GET", url="https://x.test")
     text = support.ticket_text("Get user", "Springfield USD · OneRoster", rr, res, case="01234567")
     assert text.splitlines()[0] == "Case: 01234567"
+
+
+def test_sign_in_is_set_by_the_district_connection():
+    from restclient.variables import effective_auth
+    c = _oneroster()
+    c.auth = Auth(type="oauth1", consumer_key="{{client_id}}", consumer_secret="{{client_secret}}")  # old collection
+    assert cases.default_sign_in(c) == "oauth2"  # OneRoster: OAuth 2.0 by default
+    renamed = Collection(name="PS SIS rostering", auth=c.auth,  # any name: its OneRoster URLs give it away
+                         items=[Request(name="Orgs", url="{{domain}}/ims/oneroster/v1p1/orgs")])
+    assert cases.default_sign_in(renamed) == "oauth2"
+    assert cases.default_sign_in(Collection(name="Schoology API", auth=c.auth,
+                                            items=[Request(name="Me", url="{{base_url}}/users/me")])) == ""
+    assert cases.with_sign_in_fields(["domain"], "oauth2") == ["domain", "token_url", "client_id", "client_secret"]
+    env = cases.district_environment("Springfield USD", "OneRoster 1.1", {"domain": "https://x.test"})
+    env.auth = cases.sign_in_auth("oauth2")
+    own = Request(url="{{domain}}/orgs", auth=Auth(type="oauth1", consumer_key="{{client_id}}"))  # from Postman
+    assert effective_auth(own, c, env).type == "oauth2"  # the district's sign-in wins over a request's OAuth
+    assert effective_auth(Request(url="x", auth=Auth(type="none")), c, env).type == "none"  # "No auth" kept
+    assert cases.sign_in_of(env.auth) == "oauth2" and cases.sign_in_auth("").type == "inherit"

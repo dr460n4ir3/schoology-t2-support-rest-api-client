@@ -14,7 +14,7 @@ from __future__ import annotations
 import copy
 import re
 
-from .models import KV, Collection, Environment
+from .models import KV, Auth, Collection, Environment
 from .variables import auth_strings, find_vars, is_unset, request_variables
 
 SEP = " · "
@@ -84,6 +84,48 @@ def collection_fields(c: Collection) -> tuple[list[str], list[str]]:
     used = sorted(_used_by(c), key=str.lower)
     connection = sorted((k for k in used if _CONNECTION.search(k) or is_secret(k)), key=lambda k: not is_address(k))
     return connection, [k for k in used if k not in connection]
+
+
+# How a district connection signs in. Set here, never on a request's Auth tab.
+SIGN_IN = {
+    "": "Same as the collection (or each request's Auth tab, like before)",
+    "oauth2": "OAuth 2.0: token (auth) URL + key + secret. OneRoster, PowerSchool, Infinite Campus, Blackbaud",
+    "oauth1": "OAuth 1.0: key + secret, no token URL. Older keys (e.g. legacy Blackbaud)",
+}
+SIGN_IN_FIELDS = {"oauth2": ["token_url", "client_id", "client_secret"], "oauth1": ["client_id", "client_secret"]}
+
+
+def sign_in_auth(choice: str) -> Auth:
+    """The connection's sign-in for a SIGN_IN choice, using its {{token_url}} / {{client_id}} / {{client_secret}}."""
+    if choice == "oauth2":
+        return Auth(type="oauth2", token_url="{{token_url}}", client_id="{{client_id}}",
+                    client_secret="{{client_secret}}")
+    if choice == "oauth1":
+        return Auth(type="oauth1", consumer_key="{{client_id}}", consumer_secret="{{client_secret}}",
+                    signature_method="HMAC-SHA256")
+    return Auth(type="inherit")
+
+
+def sign_in_of(auth: Auth) -> str:
+    return auth.type if auth.type in ("oauth2", "oauth1") else ""
+
+
+def default_sign_in(c: Collection | None) -> str:
+    """OneRoster signs in with OAuth 2.0 nearly everywhere now, even when an old collection says OAuth 1.0."""
+    if not c or c.auth.type == "oauth2":
+        return ""
+    if "oneroster" in c.name.lower() or any("/ims/oneroster/" in r.url.lower() for _, r in c.walk()):
+        return "oauth2"
+    return ""
+
+
+def with_sign_in_fields(connection: list[str], choice: str) -> list[str]:
+    """The address/key fields plus the ones the sign-in needs (token_url, client_id, client_secret)."""
+    out = list(connection)
+    for f in SIGN_IN_FIELDS.get(choice, []):
+        if f not in out:
+            out.append(f)
+    return out
 
 
 def district_environment(district: str, label: str, values: dict[str, str],

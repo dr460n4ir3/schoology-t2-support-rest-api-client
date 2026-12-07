@@ -22,8 +22,8 @@ from pathlib import Path
 
 from nicegui import app, run, ui
 
-from . import APP_BYLINE, APP_NAME, __version__, cases, cleaner, copilot_setup, engine, key_guard, launcher, local_data, \
-    postman, privacy, redact, runner, secret_store, support, team, tester, updater, vault
+from . import APP_BYLINE, APP_NAME, __version__, cases, cleaner, copilot_setup, engine, guide, key_guard, launcher, \
+    local_data, postman, privacy, redact, runner, secret_store, support, team, tester, updater, vault
 from .assistant import MAX_TOOL_ROUNDS, Assistant, strip_thinking
 from .config import app_home, load_settings, resource_dir, save_settings
 from .knowledge import SUPPORTED as KB_TYPES, open_kb
@@ -273,8 +273,10 @@ class AuthEditor:
     """Pick an auth type and fill in its fields. {{variables}} are allowed everywhere."""
 
     def __init__(self, auth: Auth, on_change=None, allowed: list[str] | None = None,
-                 inherit_label: str = "Inherit from parent", inherit_hint=None, token_requests=None):
+                 inherit_label: str = "Inherit from parent", inherit_hint=None, token_requests=None,
+                 override_hint=None):
         self.auth = auth
+        self.override_hint = override_hint or (lambda: "")  # why this tab isn't used right now
         self.token_requests = token_requests or (lambda: [])  # request names a bearer token can come from
         self.on_change = on_change or (lambda: None)
         self.allowed = allowed or list(AUTH_TYPES)
@@ -307,6 +309,11 @@ class AuthEditor:
         self.container.clear()
         options = {k: (self.inherit_label if k == "inherit" else v) for k, v in AUTH_TYPES.items() if k in self.allowed}
         with self.container:
+            note = self.override_hint()
+            if note:
+                with ui.row().classes("items-center gap-2 w-full max-w-xl p-2 rounded bg-orange-1"):
+                    ui.icon("info", color="orange-9")
+                    ui.label(note).classes("text-sm text-orange-10 flex-1")
             ui.select(options, value=self.auth.type if self.auth.type in options else self.allowed[0],
                       label="Auth type", on_change=lambda e: self._set_type(e.value)) \
                 .props("dense outlined").classes("w-full max-w-xl")
@@ -595,6 +602,16 @@ class ClientPage:
             .rc-bot-msg { background: var(--rc-panel); border: 1px solid var(--rc-border); max-width: 92%;
                           border-radius: 14px 14px 14px 4px; padding: 4px 14px; }
             .rc-bot-msg pre { white-space: pre-wrap; }
+            /* Guide: "Show me where" puts a red box around a control for a few seconds */
+            @keyframes rc-spot { 0%, 100% { box-shadow: 0 0 0 3px #e11d48, 0 0 0 5px rgba(225,29,72,.25); }
+                                 50% { box-shadow: 0 0 0 3px #e11d48, 0 0 0 12px rgba(225,29,72,.25); } }
+            body .rc-spot.rc-spot { box-shadow: 0 0 0 3px #e11d48, 0 0 0 5px rgba(225,29,72,.25) !important;
+                                    border-radius: 6px; animation: rc-spot 1s ease-in-out 6; }
+            .q-item.rc-guide-on { background-color: var(--rc-active); font-weight: 600; }
+            .rc-guide-body table { border-collapse: collapse; width: 100%; }
+            .rc-guide-body th, .rc-guide-body td { text-align: left; vertical-align: top; padding: 6px 10px;
+                                                   border-bottom: 1px solid var(--rc-border); }
+            .rc-guide-body li { margin: 4px 0; }
         """)
         self.dialog_host = ui.element("div")
         # {{variable}} highlighting + click-to-edit popover (anchored where the variable was clicked)
@@ -622,6 +639,7 @@ class ClientPage:
                                  "GitHub Desktop or git pull)")
             ui.space()
             self.case_btn = ui.button(on_click=self.open_case_dialog).props("outline dense no-caps") \
+                .classes("g-case") \
                 .tooltip("Start or switch case, or skip it (quick request)")
             self.update_case_button()
             ui.label("Environment").classes("text-sm text-grey-7")
@@ -629,7 +647,8 @@ class ClientPage:
                                         on_change=self.on_env_change) \
                 .props('dense outlined options-dense placeholder="No environment"').classes("w-80")
             self.refresh_env_options()
-            with ui.button("Tools", icon="handyman").props("flat dense no-caps icon-right=arrow_drop_down"):
+            with ui.button("Tools", icon="handyman").props("flat dense no-caps icon-right=arrow_drop_down") \
+                    .classes("g-tools"):
                 with ui.menu():
                     for name, label, icon in TOOLS:
                         with ui.menu_item(on_click=lambda n=name: self.tabs.set_value(n)):
@@ -644,15 +663,17 @@ class ClientPage:
             with self.theme_btn:
                 self.theme_tip = ui.tooltip("")
             self.update_theme_button()
-            ui.button(icon="settings", on_click=self.open_settings).props("flat round dense").tooltip("Settings")
-            ui.button(icon="help_outline", on_click=lambda: self.tabs.set_value("AI & Help")) \
-                .props("flat round dense").tooltip("Help")
+            ui.button(icon="settings", on_click=self.open_settings).props("flat round dense").classes("g-settings") \
+                .tooltip("Settings")
+            ui.button(icon="help_outline", on_click=lambda: self.open_guide()) \
+                .props("flat round dense").tooltip("Guide: how to use the app, step by step")
             ui.button(icon="power_settings_new", on_click=self.quit_app).props("flat round dense color=red") \
                 .tooltip("Quit the app (closes the background server)")
 
         with ui.left_drawer(value=True, bordered=True).props("width=330").classes("app-drawer p-2") as self.drawer:
-            with ui.row().classes("w-full items-center no-wrap"):
+            with ui.row().classes("w-full items-center no-wrap g-tree"):
                 ui.label("Collections").classes("text-base font-semibold")
+                self.help_button("collections")
                 ui.space()
                 ui.button(icon="note_add", on_click=self.new_collection).props("flat round dense") \
                     .tooltip("New collection")
@@ -713,6 +734,98 @@ class ClientPage:
         self.load_request(self.current, None)
 
     # ================================================================== tools menu
+    # ====================================================================== guide
+    def help_button(self, topic_id: str, label: bool = False) -> ui.button:
+        """A small ? that opens the Guide at one topic (the text is in guide.py). One sits beside every area."""
+        t = guide.topic(topic_id)
+        btn = ui.button(f"Guide: {t.title}" if label else "", icon="help_outline",
+                        on_click=lambda: self.open_guide(topic_id))
+        btn.props("flat dense no-caps size=sm color=grey-7" + ("" if label else " round"))
+        btn.tooltip(t.summary if label else f"{t.title}: {t.summary}")
+        return btn
+
+    def open_guide(self, topic_id: str = "start") -> None:
+        """The Guide window: topics on the left, steps on the right, and 'Show me where'."""
+        state = {"id": guide.topic(topic_id).id, "words": ""}
+
+        def go(tid: str) -> None:
+            state["id"] = tid
+            topics.refresh()
+            body.refresh()
+
+        def search(words: str) -> None:
+            state["words"] = words
+            found = guide.find(words)
+            if found and state["id"] not in [t.id for t in found]:
+                state["id"] = found[0].id
+            topics.refresh()
+            body.refresh()
+
+        with self.dialog_host, ui.dialog() as d, \
+                ui.card().classes("p-0 gap-0").style("width: 980px; max-width: 96vw"):
+            with ui.row().classes("w-full items-center no-wrap gap-2 px-4 py-2"):
+                ui.icon("help_outline", color="primary", size="sm")
+                ui.label("Guide").classes("text-lg font-medium")
+                ui.space()
+                ui.input(placeholder="Search the guide…", on_change=lambda e: search(e.value or "")) \
+                    .props("dense outlined clearable").classes("w-64")
+                ui.button(icon="close", on_click=d.close).props("flat round dense")
+            ui.separator()
+            with ui.row().classes("w-full no-wrap gap-0 items-stretch").style("height: 68vh"):
+                with ui.scroll_area().classes("h-full shrink-0").style("width: 270px"):
+                    @ui.refreshable
+                    def topics() -> None:
+                        found = guide.find(state["words"])
+                        if not found:
+                            ui.label("Nothing matches. Try another word.").classes("text-sm text-grey-7 p-3")
+                        with ui.list().props("dense").classes("w-full"):
+                            for t in found:
+                                with ui.item(on_click=lambda tid=t.id: go(tid)) \
+                                        .classes("rc-guide-on" if t.id == state["id"] else ""):
+                                    with ui.item_section().props("avatar"):
+                                        ui.icon(t.icon, color="primary")
+                                    with ui.item_section():
+                                        ui.item_label(t.title)
+                    topics()
+                ui.separator().props("vertical")
+                with ui.scroll_area().classes("h-full flex-grow"):
+                    @ui.refreshable
+                    def body() -> None:
+                        t = guide.topic(state["id"])
+                        with ui.column().classes("w-full gap-2 p-4 rc-guide-body"):
+                            with ui.row().classes("items-center gap-2 no-wrap"):
+                                ui.icon(t.icon, color="primary", size="md")
+                                ui.label(t.title).classes("text-xl font-semibold")
+                            ui.label(t.summary).classes("text-base")
+                            with ui.row().classes("items-center gap-2 w-full"):
+                                ui.icon("place", color="grey-7", size="xs")
+                                ui.label(t.where).classes("text-sm text-grey-7")
+                                if t.tab or t.spot:
+                                    ui.button("Show me where", icon="my_location",
+                                              on_click=lambda: self.show_spot(t, d)) \
+                                        .props("outline dense no-caps")
+                            ui.markdown(guide.markdown(t)).classes("w-full")
+                            if t.see:
+                                with ui.row().classes("items-center gap-1"):
+                                    ui.label("See also:").classes("text-sm text-grey-7")
+                                    for tid in t.see:
+                                        ui.button(guide.topic(tid).title, on_click=lambda tid=tid: go(tid)) \
+                                            .props("flat dense no-caps")
+                    body()
+        d.open()
+
+    def show_spot(self, t: guide.Topic, dialog) -> None:
+        """Close the Guide, open the topic's tab and put a red box around its control for a few seconds."""
+        dialog.close()
+        if t.tab:
+            self.tabs.set_value(t.tab)
+        if t.spot:
+            ui.run_javascript(
+                "setTimeout(() => document.querySelectorAll(%s).forEach(e => {"
+                " if (!e.getClientRects().length) return;"
+                " e.scrollIntoView({block: 'nearest'}); e.classList.add('rc-spot');"
+                " setTimeout(() => e.classList.remove('rc-spot'), 6000); }), 400)" % json.dumps("." + t.spot))
+
     def version_text(self) -> str:
         when = updater.last_updated()
         stamp = time.strftime("%b %d, %Y %I:%M %p", time.localtime(when)).replace(" 0", " ") if when else ""
@@ -728,6 +841,7 @@ class ClientPage:
                     "picked at the top, signing in the same way the Request tab does. Requests that can change "
                     "data (POST, PUT, DELETE, or marked *Changes data!*) are never sent. Responses aren't kept.") \
             .classes("text-sm text-grey-8")
+        self.help_button("tools", label=True)
         with ui.row().classes("w-full items-end gap-2"):
             self.test_collection = ui.select({c.id: c.name for c in WS.collections}, label="Collection",
                                              on_change=lambda: self.refresh_test_folders()) \
@@ -870,6 +984,7 @@ class ClientPage:
                     "and swaps in a `{{variable}}`, like `building/{{school_id}}`, so the request works in every "
                     "district. Pick an environment at the top first: its values help name the variables.") \
             .classes("text-sm text-grey-8")
+        self.help_button("tools", label=True)
         with ui.row().classes("w-full items-end gap-2"):
             self.clean_collection = ui.select({c.id: c.name for c in WS.collections}, label="Collection") \
                 .props("outlined dense").classes("w-72")
@@ -1007,6 +1122,7 @@ class ClientPage:
         with self.dialog_host, ui.dialog().props("persistent") as d, ui.card().classes("w-[600px] max-w-full"):
             with ui.row().classes("w-full items-center no-wrap"):
                 ui.label("Which case are you working on?").classes("text-lg font-medium")
+                self.help_button("start")
                 ui.space()
                 ui.button("Skip: quick request", icon="bolt", on_click=lambda: d.submit("quick")) \
                     .props("outline no-caps color=primary").tooltip("No case #: nothing gets a case label")
@@ -1108,18 +1224,30 @@ class ClientPage:
         guess = next((c.id for c in WS.collections if source and c.name == cases.system_of(source.name)), None)
         state = {"cid": guess or (self.current_cid if self.current_cid in kinds else next(iter(kinds))),
                  "values": {}}
+        state["sign_in"] = cases.sign_in_of(source.auth) if source else             cases.default_sign_in(WS.collection_by_id(state["cid"]))
         with self.dialog_host, ui.dialog() as d, ui.card().classes("w-[640px] max-w-full max-h-[90vh]"):
             if source:
                 ui.label("Another set of keys").classes("text-lg font-medium")
                 ui.label(f"For {source.name}. Its values are copied; type the other keys.").classes("text-sm")
             else:
-                ui.label("Add a district connection").classes("text-lg font-medium")
+                with ui.row().classes("w-full items-center no-wrap"):
+                    ui.label("Add a district connection").classes("text-lg font-medium")
+                    self.help_button("connection")
             district = ui.input("District name (e.g. Springfield USD)",
                                 value=cases.district_of(source.name) if source else "") \
                 .props("outlined dense autofocus").classes("w-full")
+            def pick_collection(cid: str) -> None:
+                state.update(cid=cid, sign_in=cases.default_sign_in(WS.collection_by_id(cid)))
+                sign_sel.value = state["sign_in"]
+                fields.refresh()
+
             ui.select(kinds, value=state["cid"], label="Collection (system): OneRoster, eSchoolPLUS, PS SIS...",
-                      on_change=lambda e: (state.update(cid=e.value), fields.refresh())) \
+                      on_change=lambda e: pick_collection(e.value)) \
                 .props("outlined dense options-dense").classes("w-full")
+            sign_sel = ui.select(cases.SIGN_IN, value=state["sign_in"], label="How it signs in",
+                                 on_change=lambda e: (state.update(sign_in=e.value or ""), fields.refresh())) \
+                .props("outlined dense options-dense").classes("w-full") \
+                .tooltip("Use what the SIS connector shows: a token / auth URL means OAuth 2.0")
             keys = ui.input("Name for these keys (optional, e.g. Admin)", value="Admin" if source else "") \
                 .props("outlined dense").classes("w-full")
 
@@ -1143,6 +1271,8 @@ class ClientPage:
                 if c is None:
                     return
                 connection, other = cases.collection_fields(c)
+                connection = cases.with_sign_in_fields(connection, state["sign_in"])
+                other = [k for k in other if k not in connection]
                 if not connection and not other:
                     ui.label("This collection's requests don't use any variables.").classes("text-sm text-grey-7")
                     return
@@ -1191,6 +1321,8 @@ class ClientPage:
             return None
         env = cases.district_environment(district.value, cases.connection_label(c.name if c else "", keys.value or ""),
                                          state["values"], base=source)
+        if state["sign_in"] or source is None:
+            env.auth = cases.sign_in_auth(state["sign_in"])
         WS.save_environment(env)
         self.refresh_env_options()
         self.render_env_list.refresh()
@@ -1210,8 +1342,7 @@ class ClientPage:
             return
         self.env_id = e.value
         save_ui_state(environment=self.env_id)
-        if self.current.auth.type == "inherit":
-            self.auth_editor.render()  # refresh the "uses ... auth" hint
+        self.auth_editor.render()  # refresh the "uses ... auth" / "not used right now" notes
         self.update_var_warning()
         self.update_runner_check()
 
@@ -1493,6 +1624,7 @@ class ClientPage:
             self.name_input = ui.input(on_change=self.on_name_change) \
                 .props("dense borderless input-class='text-lg font-medium'").classes("flex-grow")
             self.dirty_badge = ui.badge("unsaved", color="orange").props("outline")
+            self.help_button("request")
             with ui.button("Recent", icon="history").props("flat no-caps"):
                 ui.tooltip("Your last lookups, with the ids used. Kept on this computer only.")
                 with ui.menu().props('max-width=720px anchor="bottom right" self="top right"') as self.recent_menu:
@@ -1525,7 +1657,7 @@ class ClientPage:
             self.pages_switch = ui.switch("All pages", on_change=self.on_pages_change) \
                 .tooltip("Follow OneRoster paging (limit/offset, Link: next) and merge every page")
             self.send_btn = ui.button("Send", icon="send", on_click=self.send_current) \
-                .props("no-caps unelevated").classes("px-6")
+                .props("no-caps unelevated").classes("px-6 g-send")
         self.var_warning = ui.row().classes("w-full items-center gap-0 text-sm text-orange-9")
         self.key_warning = ui.row().classes("w-full items-center gap-2 text-sm text-negative no-wrap")
 
@@ -1555,15 +1687,17 @@ class ClientPage:
                     self.form_editor = KVEditor([], self.mark_dirty, add_label="Add field")
             with ui.tab_panel("Auth").classes("p-3"):
                 self.auth_editor = AuthEditor(self.current.auth, self.mark_dirty, inherit_hint=self.inherit_hint,
+                                              override_hint=self.override_hint,
                                               token_requests=lambda: [r.name for _, r in self.collection().walk()]
                                               if self.collection() else [])
             with ui.tab_panel("Notes").classes("p-3"):
                 self.notes = ui.textarea(placeholder="What this request is for, gotchas, ticket links…",
                                          on_change=self.on_notes_change).props("outlined autogrow").classes("w-full")
 
-        with ui.card().classes("w-full mt-3").props("flat bordered"):
+        with ui.card().classes("w-full mt-3 g-response").props("flat bordered"):
             with ui.row().classes("w-full items-center gap-3"):
                 ui.label("Response").classes("font-semibold")
+                self.help_button("response")
                 self.status_badge = ui.badge("").classes("text-sm px-2")
                 self.status_badge.set_visibility(False)
                 self.meta_label = ui.label("Send a request to see the response here.").classes("text-sm text-grey-7")
@@ -1610,6 +1744,13 @@ class ClientPage:
                     self.sent_view = ui.codemirror("", line_wrapping=True, theme=self.cm_theme()).classes("w-full border rounded") \
                         .style("height: 30vh")
                     self.sent_view.disable()
+
+    def override_hint(self) -> str:
+        env = self.env()
+        if env and env.auth.type in ("oauth1", "oauth2") and self.current.auth.type in ("oauth1", "oauth2"):
+            return (f"Not used right now: the connection '{env.name}' signs in with {AUTH_TYPES[env.auth.type]}. "
+                    "To use this tab instead, set Environments → How it signs in → Same as the collection.")
+        return ""
 
     def inherit_hint(self) -> str:
         env = self.env()
@@ -2369,6 +2510,7 @@ class ClientPage:
         ui.markdown("Run one or more saved requests **once per row** of a CSV file. Each CSV column fills the "
                     "`{{variable}}` with the same name, e.g. a column `user_id` fills `{{user_id}}`.") \
             .classes("text-sm text-grey-8")
+        self.help_button("bulk", label=True)
         with ui.row().classes("w-full gap-4 items-stretch"):
             with ui.card().classes("flex-1 min-w-[320px]").props("flat bordered"):
                 ui.label("1. What to run").classes("font-semibold")
@@ -2876,9 +3018,10 @@ class ClientPage:
     # ============================================================ environments
     def build_env_panel(self) -> None:
         with ui.row().classes("w-full no-wrap gap-4 items-start"):
-            with ui.card().classes("w-80 shrink-0").props("flat bordered"):
-                with ui.row().classes("w-full items-center"):
+            with ui.card().classes("w-80 shrink-0 g-envs").props("flat bordered"):
+                with ui.row().classes("w-full items-center no-wrap gap-1"):
                     ui.label("Environments").classes("font-semibold")
+                    self.help_button("environments")
                     ui.space()
                     ui.button(icon="network_check", on_click=self.test_all_environments) \
                         .props("flat round dense").tooltip("Test all: check every environment's keys work")
@@ -2952,11 +3095,25 @@ class ClientPage:
             self.render_env_test(work.id)
             ui.textarea("Notes", value=work.description, on_change=lambda e: setattr(work, "description", e.value)) \
                 .props("outlined dense autogrow").classes("w-full")
+            def set_sign_in(choice: str) -> None:
+                work.auth = cases.sign_in_auth(choice or "")
+                have = {v.key for v in work.variables}
+                for f in cases.SIGN_IN_FIELDS.get(choice or "", []):
+                    if f not in have:
+                        work.variables.append(KV(f, "", True, cases.is_secret(f)))
+                ui.notify("Sign-in changed. Fill in any blank values, then Save.", timeout=4000)
+                self.edit_environment(work)
+
+            ui.select(cases.SIGN_IN, value=cases.sign_in_of(work.auth), label="How it signs in",
+                      on_change=lambda e: set_sign_in(e.value)) \
+                .props("outlined dense options-dense").classes("w-full max-w-3xl mt-2") \
+                .tooltip("Use what the SIS connector shows: a token / auth URL means OAuth 2.0")
+            self.help_button("signin", label=True)
             ui.label("Variables").classes("font-semibold mt-2")
             ui.label("Use them anywhere as {{name}}. Click the lock to mark a value as secret.") \
                 .classes("text-xs text-grey-7")
             KVEditor(work.variables, secrets=True, key_label="Variable", add_label="Add variable")
-            ui.label("Auth override (optional)").classes("font-semibold mt-4")
+            ui.label("Sign-in details (advanced, rarely needed)").classes("font-semibold mt-4")
             ui.label("Use this when a district's SIS needs a different auth method than the collection default, "
                      "e.g. an older OneRoster 1.1 server that still signs with OAuth 1.0 HMAC-SHA256.") \
                 .classes("text-xs text-grey-7")
@@ -2977,6 +3134,7 @@ class ClientPage:
         engine.clear_token_cache()
         self.refresh_env_options()
         self.render_env_list.refresh()
+        self.auth_editor.render()  # its sign-in may have changed
         self.update_var_warning()
         self.update_runner_check()
         ui.notify(f"Saved {work.name}", type="positive")

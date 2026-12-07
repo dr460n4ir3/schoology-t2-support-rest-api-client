@@ -149,6 +149,7 @@ _token_cache: dict[tuple, tuple[str, float]] = {}
 _token_lock = threading.RLock()  # re-entrant: a token request may itself use OAuth 2.0
 
 
+_body_found: set = set()  # token servers that only take the key/secret in the form body
 _scope_found: dict[tuple, str] = {}  # token server -> the standard scope it accepted (when none was set)
 _OR_SCOPES = ("roster-core.readonly", "roster.readonly", "roster-demographics.readonly")
 
@@ -176,6 +177,7 @@ def clear_token_cache() -> None:
     with _token_lock:
         _token_cache.clear()
         _scope_found.clear()
+        _body_found.clear()
 
 
 def _post_token(a: Auth, scope: str, settings: Settings, session: requests.Session) -> requests.Response:
@@ -183,7 +185,7 @@ def _post_token(a: Auth, scope: str, settings: Settings, session: requests.Sessi
     if scope:
         data["scope"] = scope
     basic = None
-    if a.client_auth == "body":
+    if a.client_auth == "body" or _token_key(a) in _body_found:
         data.update(client_id=a.client_id, client_secret=a.client_secret)
     else:
         basic = HTTPBasicAuth(a.client_id, a.client_secret)
@@ -205,6 +207,13 @@ def get_oauth2_token(a: Auth, settings: Settings, session: requests.Session, for
             return cached[0]
         scope = a.scope or _scope_found.get(key, "")
         resp = _post_token(a, scope, settings, session)
+        if resp.status_code in (400, 401) and a.client_auth != "body" and key not in _body_found                 and not _needs_scope(resp):  # some servers want the key/secret in the body, not a Basic header
+            _body_found.add(key)
+            retry = _post_token(a, scope, settings, session)
+            if retry.status_code < 400 or _needs_scope(retry):
+                resp = retry
+            else:
+                _body_found.discard(key)
         if not a.scope and _needs_scope(resp):  # the server wants a scope and none was set: find it
             first = resp
             for scope in _scopes_to_try(url):

@@ -100,3 +100,13 @@ def test_404_tips_from_the_address():
     assert "doesn't offer this list" in not_found_tip("https://sis.example.test/ims/oneroster/v1p1/schools/s1/terms")
     assert "that id doesn't exist" in not_found_tip("https://sis.example.test/ims/oneroster/v1p1/users/u1")
     assert "missing the API path" not in not_found_tip("https://api.schoology.com/v1/users")
+
+
+def test_token_failures_say_what_the_server_said():
+    from restclient.support import token_tip
+    t = token_tip('OAuth 2.0 token request failed: HTTP 401 {"error":"invalid_client","error_description":"bad"}')
+    assert "HTTP 401" in t and "invalid_client" in t and "client ID or secret is wrong" in t
+    assert "token URL is wrong" in token_tip("OAuth 2.0 token request failed: HTTP 404 Not Found")
+    assert "turned off" in token_tip("OAuth 2.0 token request failed: HTTP 403 Forbidden")
+    assert "couldn't reach" in token_tip("OAuth 2.0 token request to https://x.test/token failed: ConnectionError")
+    assert "wants a scope" in token_tip('OAuth 2.0 token request failed: HTTP 400 {"error":"invalid_scope"}')

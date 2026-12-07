@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 from restclient import cleaner, tester, updater
@@ -137,6 +138,11 @@ def test_last_updated_reads_pulls_only(tmp_path):
         "2 3 A <a@b> 1700000200 -0500\tcommit: my change\n", encoding="utf-8")
     assert updater.last_updated(tmp_path) == 1700000100
     assert updater.last_updated(tmp_path / "nope") is None
+    code = tmp_path / "restclient" / "ui.py"  # the app's code edited later, in this copy
+    code.parent.mkdir()
+    code.write_text("x", encoding="utf-8")
+    os.utime(code, (1700000500, 1700000500))
+    assert updater.last_updated(tmp_path) == 1700000500
 
 
 def test_cleaner_borrows_names_only_when_collections_agree():

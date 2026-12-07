@@ -43,6 +43,34 @@ def not_found_tip(url: str) -> str:
     return "Not found: that id doesn't exist here (or it belongs to another district), or the URL path is wrong."
 
 
+def token_tip(error: str) -> str:
+    """Sign-in (token) failed: what the token server said, and what it means, in one line."""
+    m = re.search(r"HTTP (\d{3})\s*(.*)", error or "", re.S)
+    if not m:
+        if "token url is empty" in (error or "").lower():
+            return "Sign-in failed: the token URL is empty. Set token_url in your district connection."
+        return ("Sign-in failed: couldn't reach the token server. Check token_url in your district connection "
+                "(and your VPN). " + (error or "")[:200])
+    code, said = int(m.group(1)), " ".join(m.group(2).split())[:200]
+    low = said.lower()
+    if "invalid_client" in low or code == 401:
+        meaning = ("the client ID or secret is wrong. Copy them again from the district's SIS (no spaces), "
+                   "and check they're for this server")
+    elif "scope" in low:
+        meaning = "the server wants a scope. Add a variable named scope to your district connection"
+    elif code == 404:
+        meaning = "the token URL is wrong (e.g. PowerSchool: https://SERVER/oauth/access_token)"
+    elif code == 403:
+        meaning = "the keys are right but the API app is turned off or not allowed in the district's SIS"
+    elif "grant" in low:
+        meaning = "the server doesn't accept this sign-in type (client credentials)"
+    elif code >= 500:
+        meaning = "the token server had an error. Try again in a few minutes"
+    else:
+        meaning = "check token_url, client_id and client_secret in your district connection"
+    return f"Sign-in failed (token server said HTTP {code}: {said}): {meaning}."
+
+
 def error_tip(res: engine.Result, auth_type: str = "") -> str:
     """One line on what a failed call means and what to try next ('' for a success)."""
     if res.error:
@@ -55,8 +83,7 @@ def error_tip(res: engine.Result, auth_type: str = "") -> str:
         if "timed out" in e:
             return "The server took too long. Try again; for big lists turn off 'All pages' or add a limit."
         if "oauth 2.0 token" in e:
-            return ("Getting a token failed: the client ID/secret or token URL in this environment is wrong, or "
-                    "the SIS hasn't enabled the API app.")
+            return token_tip(res.error)
         if any(w in e for w in ("name or service not known", "nodename nor servname", "getaddrinfo",
                                 "failed to resolve", "no such host")):
             return "The server name can't be found. Check the base URL in the environment for typos."

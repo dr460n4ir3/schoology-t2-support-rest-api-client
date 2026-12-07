@@ -75,8 +75,9 @@ Variables. `{{user_id}}` is filled in from your environment, a CSV column, or a 
 warning shows which ones still need a value.
 
 **Do I set up sign-in (OAuth) on every request?**
-No. Sign-in is set once on the collection (**⋯ → Variables, auth & description**), and every request in it
-uses it. The keys themselves come from your environment.
+No. Each district connection has **How it signs in** (OAuth 2.0 or OAuth 1.0), set when you add it, or on the
+Environments tab. It wins over whatever the collection or an imported request says. A token / auth URL in
+the SIS connector means OAuth 2.0.
 
 **The collection uses a Bearer token. Where does the token come from?**
 In Postman, a "get token" request had a script that saved the token for the other requests. The app does that

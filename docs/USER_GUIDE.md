@@ -90,10 +90,15 @@ software portal or python.org. On Windows, tick **"Add python.exe to PATH"** dur
 | Where | What it is |
 | --- | --- |
 | Top left | App name, version (e.g. **v1.2.0**) and when your copy last got new code |
-| Top right | **Case** button, **Environment** picker, **Tools** menu, Settings (⚙), Help (?), Stop (⏻) |
+| Top right | **Case** button, **Environment** picker, **Tools** menu, Settings (⚙), Guide (?), Stop (⏻) |
 | Left side | Your collections and requests, like Postman |
 | Main tabs | **Request**, **Bulk Runner**, **Environments** |
 | Tools menu | **AI Assistant**, **Collection Tester**, **Collection Cleaner**, **Database**, **AI setup & Help** |
+
+**Stuck? Click ? (top right).** The **Guide** opens inside the app: what each part is for, the steps for
+each job, and what the common errors mean. Type a word in its search box to find a topic. Click **Show me
+where** and the app opens the right tab and puts a red box around the button. Each area also has its own
+small **?** that opens the Guide at that topic.
 
 ---
 
@@ -114,6 +119,8 @@ use. For example, `{{domain}}/ims/oneroster/rostering/v1p2/terms/{{sourcedId_ter
 **Not in the list yet?** Click **Add a district connection**:
 1. Type the district name, e.g. *Springfield USD*.
 2. Pick the **Collection**: OneRoster, eSchoolPLUS, PS SIS...
+   **How it signs in** is picked for you (OneRoster: OAuth 2.0). Match the SIS connector: a token / auth URL
+   means **OAuth 2.0**. You never set sign-in on a request's Auth tab.
 3. The form lists every variable that collection uses:
    - **Address and keys** (e.g. `domain`, `client_id`, `client_secret`): this district's own values. Keys (🔒)
      go in your Keychain / Credential Manager.

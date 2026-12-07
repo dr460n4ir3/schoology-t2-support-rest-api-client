@@ -94,6 +94,7 @@ the AI server and the Collection Tester all send requests through `engine.py`, s
 | `cleaner.py` | Collection Cleaner: swaps hard-coded ids and hosts for `{{variables}}` |
 | `key_guard.py` | Finds keys typed into requests, moves them to the environment, and runs the git commit check |
 | `cases.py` | Case #s and districts: names (`District · Label`) and new environments made from an existing one |
+| `guide.py` | The in-app Guide (the ? buttons): what each part of the app is for and the steps for each job, as plain text. **New to the code? Read this file first** |
 | `postman.py` | Postman v2.1 import and export |
 | `support.py` | Error tips, Copy for ticket, connection test, recent lookups |
 | `updater.py` | Update check, `git pull` updates, last-updated time |
@@ -308,6 +309,7 @@ Run them:
 | An auth type | Add it to `Auth` in `models.py`, sign it in `engine.prepare`, add an editor in `ui.py`'s `AuthEditor`, map it in `postman.py`, register its secrets with `redact.py`, and add a test |
 | A Tools menu page | Add an entry to `TOOLS` in `ui.py`, build its panel, and update the app guide in `assistant.py` |
 | An AI tool | Add a function in `mcp_server.py`; respect the write and ad-hoc switches |
+| Help for a new feature | Add or edit a `Topic` in `guide.py`. Put `self.help_button("topic id")` beside the new area in `ui.py`. To make **Show me where** point at a control, give it a `g-...` class and name it in the topic's `spot` |
 | A personal-data field | Add its name in `privacy.py` |
 | A setting | Add a field to `Settings` in `config.py`; it is saved to `settings.json` automatically |
 
