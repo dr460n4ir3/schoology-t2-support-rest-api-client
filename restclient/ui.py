@@ -22,7 +22,7 @@ from pathlib import Path
 
 from nicegui import app, run, ui
 
-from . import APP_BYLINE, APP_NAME, __version__, cases, cleaner, copilot_setup, engine, guide, key_guard, launcher, \
+from . import APP_BYLINE, APP_NAME, __version__, cases, cleaner, copilot_setup, diagnose, engine, guide, key_guard, launcher, \
     local_data, postman, privacy, redact, runner, secret_store, support, team, tester, updater, vault
 from .assistant import MAX_TOOL_ROUNDS, Assistant, strip_thinking
 from .config import app_home, load_settings, resource_dir, save_settings
@@ -461,6 +461,7 @@ class ClientPage:
         self.last_resolved: engine.ResolvedRequest | None = None
         # each request's own last response, while the app is open (never written to disk); newest last
         self.responses: dict[str, tuple] = {}
+        self.found_404: dict[str, tuple] = {}  # per request, after a 404: (what was found, the connection's id)
         # runner state
         self.run_rows: list[dict] = []
         self.run_columns: list[str] = []
@@ -1744,6 +1745,9 @@ class ClientPage:
                 ui.button("Copy for ticket", icon="assignment", on_click=self.copy_for_ticket) \
                     .props("flat dense no-caps").tooltip("Request, environment, status, meaning and key fields, "
                                                          "with keys and secrets hidden")
+                ui.button(icon="bug_report", on_click=self.copy_troubleshooting_log).props("flat round dense") \
+                    .classes("g-copy-log").tooltip("Copy troubleshooting log: what was sent and what came back, "
+                                                   "with server names, keys and ids removed. Safe to share.")
                 ui.button(icon="content_copy", on_click=self.copy_response).props("flat round dense") \
                     .tooltip("Copy response body")
                 ui.button(icon="download", on_click=self.download_response).props("flat round dense") \
@@ -1757,6 +1761,9 @@ class ClientPage:
             with ui.row().classes("items-start no-wrap gap-2 text-sm text-orange-9") as self.tip_row:
                 ui.icon("lightbulb", size="xs").classes("mt-[2px]")
                 self.tip_label = ui.label()
+                self.fix_btn = ui.button("Use this address", icon="check", on_click=self.use_found_address) \
+                    .props("dense no-caps unelevated size=sm").classes("g-fix-address") \
+                    .tooltip("Puts this address in your district connection and sends the request again")
             self.tip_row.set_visibility(False)
             with ui.tabs().props("align=left no-caps dense") as rtabs:
                 ui.tab("Body", label="Body")
@@ -1814,7 +1821,11 @@ class ClientPage:
             return
         for part in qs.split("&"):
             k, _, v = part.partition("=")
-            if k:
+            same = [p for p in self.current.params if p.key == k]
+            if same:  # already in the table (e.g. limit): the pasted value replaces it, never a second copy
+                same[0].value, same[0].enabled = v, True
+                self.current.params = [p for p in self.current.params if p.key != k or p is same[0]]
+            elif k:
                 self.current.params.append(KV(k, v))
         self.url_input.value = base  # triggers on_url_change -> marks dirty
         self.params_editor.set_items(self.current.params)
@@ -2243,8 +2254,10 @@ class ClientPage:
         title = c.request_label(req) if c and c.find_container(req.id) is not None else req.name
         meta, tip = (title, env.name if env else "", auth_type), support.error_tip(res, auth_type)
         self.responses.pop(req.id, None)
+        self.found_404.pop(req.id, None)
         self.responses[req.id] = (rr, res, tip, meta)
         while len(self.responses) > 30:  # keep memory in check: forget the oldest
+            self.found_404.pop(next(iter(self.responses)), None)
             self.responses.pop(next(iter(self.responses)))
         if self.current.id == req.id:  # still on the same request (the user may have clicked away while waiting)
             self.last_meta = meta
@@ -2256,6 +2269,42 @@ class ClientPage:
                 self.render_recent.refresh()
             except OSError as exc:
                 log.warning("Could not save the recent lookup: %s", exc)
+        if res.status == 404 and req.method.upper() == "GET":
+            await self.explain_404(req, c, env, rr, res, meta)
+
+    async def explain_404(self, req: Request, c, env, rr, res, meta) -> None:
+        """A 404 on a OneRoster request: ask the server which it is (wrong address, wrong id, no such list)."""
+        on_screen = lambda: self.current.id == req.id and self.last_result is res  # noqa: E731
+        if on_screen() and self.tip_label.text:
+            self.tip_label.text += " Checking why…"
+        try:
+            found = await run.io_bound(support.why_not_found, req, c, env, WS.settings, res)
+        except Exception as exc:  # the check is a help, never a reason for Send to fail
+            log.warning("Could not check why the request got a 404: %s", exc)
+            found = None
+        if found is None:
+            if on_screen():
+                self.tip_label.text = self.tip_label.text.removesuffix(" Checking why…")
+            return
+        tip = "404: " + redact.redact(found.tip, rr.auth.secret_values())
+        if self.responses.get(req.id, (None, None))[1] is res:
+            self.responses[req.id] = (rr, res, tip, meta)
+            if found.address and found.variable and env is not None:
+                self.found_404[req.id] = (found, env.id)
+        if on_screen():
+            self.tip_label.text = tip
+            self.fix_btn.set_visibility(req.id in self.found_404)
+
+    async def use_found_address(self) -> None:
+        (found, env_id), env = self.found_404.get(self.current.id, (None, "")), self.env()
+        if found is None:
+            return
+        if env is None or env.id != env_id:  # another district was picked since: never put it there
+            ui.notify("That address was found for another district connection. Click Send again first.",
+                      type="warning", multi_line=True)
+            return
+        self.save_variable(found.variable, found.address, "env", False)
+        await self.send_current()
 
     def toggle_personal_data(self) -> None:
         self.show_personal = not self.show_personal
@@ -2291,6 +2340,7 @@ class ClientPage:
         self.show_personal = WS.settings.show_personal_data  # every new response starts as the setting says
         self.tip_label.text = tip
         self.tip_row.set_visibility(bool(tip))
+        self.fix_btn.set_visibility(bool(tip) and self.current.id in self.found_404)
         self.status_badge.set_visibility(True)
         if res.error:
             self.status_badge.text = "Error"
@@ -2368,17 +2418,28 @@ class ClientPage:
             else:
                 ui.notify("Response copied (keys and tokens hidden)", timeout=1500)
 
+    def copy_troubleshooting_log(self) -> None:
+        if not self.last_result or not self.last_resolved:
+            ui.notify("Send a request first", type="warning")
+            return
+        tip = self.tip_label.text if self.tip_row.visible else ""
+        text = diagnose.troubleshooting_log(self.current, self.collection(), self.env(), self.last_resolved,
+                                            self.last_result, WS.settings, tip)
+        ui.clipboard.write(text)
+        ui.notify("Troubleshooting log copied. Server names, keys and ids are removed.", timeout=4000)
+
     def copy_for_ticket(self) -> None:
         if not self.last_result or not self.last_resolved:
             ui.notify("Send a request first", type="warning")
             return
         title, env_name, auth_type = self.last_meta
         hide = not self._copies_include_personal()
+        meaning = self.tip_label.text.removesuffix(" Checking why…") if self.tip_row.visible else ""
         text = support.ticket_text(title, env_name, self.last_resolved, self.last_result, auth_type, hide,
-                                   case=self.case_no)
+                                   case=self.case_no, meaning=meaning)
         ui.clipboard.write(text)
         if not hide and text != support.ticket_text(title, env_name, self.last_resolved, self.last_result,
-                                                    auth_type, True, case=self.case_no):
+                                                    auth_type, True, case=self.case_no, meaning=meaning):
             self.warn_personal_copy(ticket=True)
         else:
             ui.notify("Copied for a ticket: keys and secrets are hidden. Paste it into the ticket.", type="positive")

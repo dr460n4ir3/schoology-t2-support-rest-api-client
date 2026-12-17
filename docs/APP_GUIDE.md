@@ -147,7 +147,7 @@ Each `##` section is one topic. The hidden line under each heading tells the app
 | --- | --- |
 | **401 Unauthorized** | The keys are wrong or expired, or the sign-in type is wrong. Environments tab: check **How it signs in** matches the SIS connector, then click **Test connection**. |
 | **Getting a token failed** | The red line shows what the token server said. HTTP 404: the token URL is wrong. invalid_client: the key or secret is wrong. 403: the API app is off in the SIS. |
-| **404 Not Found** | That id doesn't exist in this district, or the address is missing its path. Read the 💡 line. |
+| **404 Not Found** | On a OneRoster request the app checks why and the 💡 line says which it is: the connection's address is wrong (click **Use this address** to fix it), the id isn't in this district (it names the id), or the SIS doesn't have that list. A 404 is never the sign-in: a wrong key gives 401. |
 | **403 Forbidden** | The keys work but aren't allowed to make that call. |
 | **429 Too Many Requests** | Slow down. In the Bulk Runner, raise **Delay between calls**. |
 | Orange **Not set** | A `{{variable}}` has no value. Click it and fill it in. |

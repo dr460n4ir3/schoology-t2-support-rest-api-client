@@ -14,7 +14,7 @@ from urllib.parse import urlparse
 
 from . import engine, privacy, redact, vault
 from .config import Settings, app_home
-from .models import Collection, Environment, Request
+from .models import KV, Collection, Environment, Request
 from .variables import auth_strings, build_scope, effective_auth, find_vars, request_variables, substitute
 
 
@@ -41,6 +41,102 @@ def not_found_tip(url: str) -> str:
         return ("Nothing at this address. This list has no id, so the address is wrong: check oneroster_base_url "
                 "against the district's SIS, and that the district's OneRoster API is turned on.")
     return "Not found: that id doesn't exist here (or it belongs to another district), or the URL path is wrong."
+
+
+@dataclass
+class NotFound:
+    """Why a OneRoster request got a 404, found by asking the same server a few small questions."""
+    tip: str
+    address: str = ""  # an address that does answer
+    variable: str = ""  # the variable that holds the address, when it can be changed for you
+
+
+_OR_ENDINGS = ("/ims/oneroster/v1p1", "/ims/oneroster/rostering/v1p2", "/ims/oneroster/v1p2")
+_OR_ONE = {"orgs": "org", "schools": "school", "users": "user", "students": "student", "teachers": "teacher",
+           "classes": "class", "courses": "course", "academicsessions": "academic session", "terms": "term",
+           "gradingperiods": "grading period", "enrollments": "enrollment", "demographics": "user"}
+_OR_ALL = {"orgs": "All orgs", "schools": "All schools", "users": "All users", "students": "All students",
+           "teachers": "All teachers", "classes": "All classes", "courses": "All courses",
+           "academicsessions": "All academic sessions", "terms": "All terms", "enrollments": "All enrollments",
+           "demographics": "All users"}
+
+
+def _list_start(segments: list[str]) -> int | None:
+    """Where the OneRoster part of an address starts: the first /orgs, /schools, /users... (None = not OneRoster)."""
+    return next((i for i, s in enumerate(segments) if i and s.lower() in _OR_LISTS), None)
+
+
+def why_not_found(req: Request, c: Collection | None, env: Environment | None, settings: Settings,
+                  res: engine.Result, session=None) -> NotFound | None:
+    """A 404 on a OneRoster list can mean three things, and the address alone can't say which. This asks the same
+    server, with the same sign-in, up to a few one-record GETs and says which it is: the connection's address is
+    wrong (and which address does answer), an id isn't in this district, or the SIS doesn't have this list.
+    None = not a OneRoster GET, or the checks themselves couldn't be made."""
+    if res.status != 404 or req.method.upper() != "GET":
+        return None
+    url = urlparse(res.url or "")
+    segments = url.path.split("/")
+    at = _list_start(segments)
+    if at is None:
+        return None
+    origin, path = f"{url.scheme}://{url.netloc}", "/".join(segments[:at])
+    tail = [s for s in segments[at:] if s]
+    session = session or engine.new_session()
+
+    def ask(address: str) -> int | None:
+        probe = req.clone(new_identity=True)
+        probe.url, probe.params, probe.body_mode, probe.fetch_all_pages = address, [KV("limit", "1")], "none", False
+        return engine.execute(probe, c, env, settings, session=session, all_pages=False)[1].status
+
+    # 1. Does the address lead to OneRoster at all? Every OneRoster server has /orgs and /schools.
+    answers: list[int | None] = []
+    for name in ("orgs", "schools"):
+        if tail != [name] and 200 not in answers:
+            answers.append(ask(f"{origin}{path}/{name}"))
+    if any(a not in (200, 404) for a in answers):
+        return None  # sign-in refused, server error, no connection: the usual tips cover those
+    template = [s for s in urlparse(re.sub(r"\{\{\s*([\w.\-]+)\s*\}\}", r"__\1__", req.url)).path.split("/")]
+    t_at = _list_start(template)
+    names = [s for s in template[t_at:] if s] if t_at is not None else []  # the request's own words for each part
+    if 200 in answers:
+        # 2. The address is right. Is each id there?
+        pairs = [(tail[i], tail[i + 1], i + 1) for i in range(0, len(tail) - 1, 2)]
+        for kind, value, pos in pairs:
+            only_this = len(tail) == 2  # the request itself was "get this one": its 404 is the answer
+            status = 404 if only_this else ask(f"{origin}{path}/{kind}/{value}")
+            if status == 404:
+                var = names[pos] if len(names) == len(tail) and re.fullmatch(r"__[\w.\-]+__", names[pos]) else ""
+                where = f" (your {{{{{var[2:-2]}}}}})" if var else ""
+                return NotFound(f"The address and sign-in work, but this district's SIS has no "
+                                f"{_OR_ONE.get(kind.lower(), 'record')} with the id \"{value}\"{where}. "
+                                f"Send \"{_OR_ALL.get(kind.lower(), 'the list')}\" and copy a sourcedId from the answer.")
+            if status != 200:
+                return None
+        if len(tail) % 2 == 0:
+            return None
+        shape = "/" + "/".join(s if i % 2 == 0 else "{id}" for i, s in enumerate(tail))
+        works = "The address, sign-in and id all work" if pairs else "The address and sign-in work"
+        plain = _OR_ALL.get(tail[-1].lower())
+        instead = f" Use \"{plain}\" instead." if pairs and plain else ""
+        return NotFound(f"{works}, but this district's SIS doesn't have this list ({shape}).{instead}")
+    # 3. The address is wrong. Which one on this server does answer?
+    low = path.lower()
+    roots = [path[:low.rfind("/ims")] if "/ims" in low else path.rstrip("/")]
+    roots += [""] if roots[0] else []
+    newer = "v1p2" in low or (c is not None and "1.2" in c.name)
+    endings = (_OR_ENDINGS[1], _OR_ENDINGS[2], _OR_ENDINGS[0]) if newer else _OR_ENDINGS
+    tries = [origin + root + end for root in roots for end in endings if root + end != path][:6]
+    m = re.match(r"\s*\{\{\s*([\w.\-]+)\s*\}\}/*([^/?]*)", req.url)
+    holder = m.group(1) if m and m.group(2).lower() in _OR_LISTS and env is not None and any(
+        v.key == m.group(1) and v.enabled for v in env.variables) else ""
+    named = f"{{{{{holder}}}}}" if holder else "The address"
+    for address in tries:
+        if ask(address + "/orgs") == 200:
+            return NotFound(f"{named} doesn't lead to the OneRoster API on this server. This address answers: "
+                            f"{address}", address, holder)
+    return NotFound(f"{named} doesn't lead to the OneRoster API, and the usual addresses on this server don't "
+                    f"answer either (/ims/oneroster/v1p1, /ims/oneroster/rostering/v1p2). Copy the full address "
+                    f"from the district's SIS, and check its OneRoster API is turned on.")
 
 
 def token_tip(error: str) -> str:
@@ -151,9 +247,10 @@ def key_fields(data, limit: int = 15) -> list[tuple[str, str]]:
 
 
 def ticket_text(title: str, environment: str, rr: engine.ResolvedRequest, res: engine.Result,
-                auth_type: str = "", hide_personal: bool = True, case: str = "") -> str:
+                auth_type: str = "", hide_personal: bool = True, case: str = "", meaning: str = "") -> str:
     """A summary to paste into a ticket. Keys and secrets are always hidden; personal data unless
-    hide_personal=False (the "Show personal data" setting, for internal tickets)."""
+    hide_personal=False (the "Show personal data" setting, for internal tickets). meaning = the tip on screen,
+    when the app found out more than the status code says (see why_not_found)."""
     lines = [f"Case: {case}"] if case else []
     lines += [f"Request: {res.method or rr.method} {title}",
              f"Environment: {environment or '(none)'}",
@@ -163,7 +260,7 @@ def ticket_text(title: str, environment: str, rr: engine.ResolvedRequest, res: e
         lines.append(f"Result: ERROR - {res.error}")
     else:
         lines.append(f"Result: {res.status} {res.reason} in {res.elapsed_ms} ms")
-    tip = error_tip(res, auth_type)
+    tip = meaning or error_tip(res, auth_type)
     if tip:
         lines.append(f"Meaning: {tip}")
     if res.note:
@@ -228,8 +325,6 @@ def health_check(collections: list[Collection], environment: Environment, settin
     c, r = picked
     probe = r.clone()
     if not any(p.key == "limit" for p in probe.params):
-        from .models import KV
-
         probe.params.append(KV("limit", "1"))  # keep it tiny
     rr, res = engine.execute(probe, c, environment, settings, all_pages=False)
     label = f"{c.name}: {c.request_label(r)}"
@@ -237,7 +332,9 @@ def health_check(collections: list[Collection], environment: Environment, settin
         return HealthResult(True, f"Connected ({res.status} {res.reason}, {res.elapsed_ms} ms)", request=label)
     auth = effective_auth(r, c, environment).type
     summary = f"Failed: {res.status} {res.reason}".strip() if not res.error else "Failed: couldn't connect"
-    return HealthResult(False, summary, redact.redact(error_tip(res, auth) or res.error or ""), label)
+    why = why_not_found(r, c, environment, settings, res)
+    tip = why.tip if why else error_tip(res, auth) or res.error or ""
+    return HealthResult(False, summary, redact.redact(tip), label)
 
 
 # ============================================================= recent lookups ===

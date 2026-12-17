@@ -194,6 +194,7 @@ elsewhere. Older plain-text files are read and re-saved encrypted.
 | Key guard on commit | `.githooks/pre-commit`, `key_guard.py` | `clean_staged` swaps real keys in the files being committed for `{{variables}}` (in the commit and on disk); only a key inside body text stops the commit. The app sets `core.hooksPath` on start (`team.turn_on_key_check`) |
 | Key guard on open | `storage.py` (`_clean_shared_files`), `key_guard.clean_folder` | Every load of the shared collections folder swaps real keys in its files for `{{variables}}` before reading them; values are dropped, never kept or logged |
 | Key guard on import | `ui.py` (`handle_import`), `key_guard.clean` | A Postman or app import is cleaned the same way before it is saved |
+| Why a 404 | `support.py` (`why_not_found`), `ui.py` (`explain_404`) | After a 404 on a OneRoster GET, up to a few one-record GETs with the same sign-in tell which it is: wrong address (the usual OneRoster paths are tried and the one that answers is offered), an id that isn't there, or a list the SIS doesn't have. Also used by Test connection and Copy for ticket |
 | Share check | `collection_files.py`, `tester.py`, tests | A collection with a real key fails the file check and the CI tests |
 | AI limits | `mcp_server.py` | GET/HEAD/OPTIONS only and saved requests only, unless turned on; secrets never returned; responses truncated |
 | Write guard | `runner.py`, `tester.py` | Bulk runs that change data ask first; the tester never sends them |

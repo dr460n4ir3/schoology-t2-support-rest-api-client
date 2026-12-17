@@ -99,6 +99,9 @@ def find_request(collection: Collection | None, name: str) -> Request | None:
     return None
 
 
+_MARK = chr(0)
+
+
 def resolve(request: Request, collection: Collection | None = None, environment: Environment | None = None,
             extra: dict | None = None, _getting_token: bool = False) -> ResolvedRequest:
     scope = build_scope(collection, environment, extra)
@@ -106,7 +109,10 @@ def resolve(request: Request, collection: Collection | None = None, environment:
     def s(text: str) -> str:
         return substitute(text or "", scope)
 
-    url = s(request.url).strip()
+    # {{domain}}/ims/... with a domain saved as https://server/ would send https://server//ims/... (a 404 on
+    # many servers): the slash is kept once. MARK shows where a variable ended.
+    url = s((request.url or "").replace("}}/", "}}" + _MARK + "/")).strip()
+    url = re.sub(r"\s*/\s*" + _MARK + "/", "/", url).replace(_MARK, "")
     if url and not re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", url):
         url = "https://" + url
 
@@ -128,10 +134,16 @@ def resolve(request: Request, collection: Collection | None = None, environment:
     def pairs(items):
         return [(s(kv.key), s(kv.value)) for kv in items if kv.enabled and kv.key.strip()]
 
+    # A query typed in the address itself (…/orgs?limit=200) wins over the same key in the Params table:
+    # sending limit twice (limit=100&limit=200) is refused by some servers.
+    params = pairs(request.params)
+    in_url = {part.partition("=")[0] for part in url.partition("?")[2].split("&")} - {""}
+    params = [(k, v) for k, v in params if k not in in_url]
+
     return ResolvedRequest(
         method=request.method.upper(),
         url=url,
-        params=pairs(request.params),
+        params=params,
         headers=pairs(request.headers),
         body_mode=request.body_mode,
         body=s(request.body) if request.body_mode in ("json", "text") else "",
@@ -322,6 +334,7 @@ class Result:
     error: str | None = None
     note: str = ""  # e.g. "Fetched 4 pages"
     links: dict = field(default_factory=dict)
+    hops: list = field(default_factory=list)  # (status, address) of every answer, redirects included
 
     @property
     def ok(self) -> bool:
@@ -458,6 +471,7 @@ def send(rr: ResolvedRequest, settings: Settings, session: requests.Session | No
                 retried_token = True  # token may have been revoked/expired early: get a fresh one once
                 prep = prepare(current, settings, session, force_new_token=True)
                 resp = session.send(prep, timeout=settings.timeout_seconds, allow_redirects=False, **env)
+            result.hops.append((resp.status_code, resp.url))
             if resp.is_redirect and "Location" in resp.headers:
                 # Follow redirects ourselves so OAuth signatures are re-generated for the new URL
                 # (Schoology answers some calls, e.g. /users/me, with a 303 redirect).

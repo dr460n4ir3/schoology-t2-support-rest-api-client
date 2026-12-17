@@ -279,7 +279,7 @@ It only appears when there's something new. It also needs a git copy, not a ZIP.
 | --- | --- |
 | **401 Unauthorized** | Wrong or expired keys. Check the environment and click **Test connection** |
 | **403 Forbidden** | The keys work but aren't allowed to make this call |
-| **404 Not Found** | The id doesn't exist in this district, or the URL is wrong |
+| **404 Not Found** | On a OneRoster request the app checks why and the 💡 line says which it is: the connection's address is wrong (click **Use this address** to fix it), the id isn't in this district (it names the id), or the SIS doesn't have that list. A 404 is never the sign-in: a wrong key gives 401. |
 | **429 Too Many Requests** | Too fast. Wait, or raise the delay in the Bulk Runner |
 | **5xx** | A problem on the API's side. Try again later |
 | **SSL or certificate error** | On the company network, turn on **Settings (⚙) → Use system certificates**, then restart |
