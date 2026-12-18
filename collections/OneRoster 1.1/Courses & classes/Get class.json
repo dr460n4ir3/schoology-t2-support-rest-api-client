@@ -1,6 +1,0 @@
-{
-  "name": "Get class",
-  "method": "GET",
-  "url": "{{oneroster_base_url}}/classes/{{class_sourcedId}}",
-  "id": "f74a78184fd5"
-}
