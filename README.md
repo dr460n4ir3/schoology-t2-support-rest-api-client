@@ -3,8 +3,8 @@
 A lightweight Postman replacement for the PS SYG Support team. Written in Python with
 [`requests`](https://requests.readthedocs.io/) and a browser-based UI ([NiceGUI](https://nicegui.io)).
 
-- **Collections**: as many as you like, with folders. Ships with starter collections for
-  **Schoology API v1**, **OneRoster 1.1** and **OneRoster 1.2**. Imports and exports Postman collections.
+- **Collections**: as many as you like, with folders. Ships with a starter collection for
+  **Schoology API v1**. OneRoster collections come from your Postman export. Imports and exports Postman collections.
 - **Environments**: one per district / SIS connection (base URLs, IDs, credentials). Secret values are masked.
 - **Auth**: OAuth 1.0 (HMAC-SHA1 / HMAC-SHA256 / PLAINTEXT), OAuth 2.0 client credentials (tokens fetched,
   cached and refreshed automatically), Bearer (typed in, or **fetched by sending a "get token" request first**,
@@ -223,7 +223,7 @@ On a Mac use `.venv/bin/python` instead of `.venv\Scripts\python`.
 ```bat
 .venv\Scripts\python -m restclient.cli list
 .venv\Scripts\python -m restclient.cli send "Schoology API" "Users/Get user" --env "Schoology - Example District" --var user_id=12345
-.venv\Scripts\python -m restclient.cli send "OneRoster 1.1" "All users" --env "PowerSchool SIS - OneRoster 1.1 (example)" --all-pages > users.json
+.venv\Scripts\python -m restclient.cli send "My OneRoster 1.1" "All users" --env "Springfield USD · OneRoster 1.1" --all-pages > users.json
 .venv\Scripts\python -m restclient.cli run "Schoology API" "Update user" --csv emails.csv --env "..." --expect 200 --delay 250
 ```
 

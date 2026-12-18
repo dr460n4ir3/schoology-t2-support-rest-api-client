@@ -30,7 +30,7 @@ def not_found_tip(url: str) -> str:
     last, before = parts[-1], (parts[-2] if len(parts) > 1 else "")
     nested = before not in ("", "oneroster", "rostering") and not re.fullmatch(r"v\d+p\d+", before)
     if len(parts) > 1 and parts[1] in _OR_LISTS:  # e.g. https://server/orgs: right after the domain
-        return ("Nothing at this address: oneroster_base_url is missing the API path. Use the full address "
+        return ("Nothing at this address: the address variable is missing the API path. Use the full address "
                 "from the district's SIS, e.g. https://server/ims/oneroster/v1p1 (PowerSchool).")
     if "/oneroster" not in path.lower():
         return "Not found: that id doesn't exist here (or it belongs to another district), or the URL path is wrong."
@@ -38,7 +38,7 @@ def not_found_tip(url: str) -> str:
         return ("Not found: that id doesn't exist here (or it belongs to another district), or this SIS doesn't "
                 "offer this list.")
     if last in _OR_LISTS:
-        return ("Nothing at this address. This list has no id, so the address is wrong: check oneroster_base_url "
+        return ("Nothing at this address. This list has no id, so the address is wrong: check the address variable in your district connection "
                 "against the district's SIS, and that the district's OneRoster API is turned on.")
     return "Not found: that id doesn't exist here (or it belongs to another district), or the URL path is wrong."
 

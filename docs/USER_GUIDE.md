@@ -367,7 +367,7 @@ Your app folder is `C:\Users\<you>\SchoologyAPIClient` (Windows) or `/Users/<you
 | "Bearer: the token is empty" | Collection **⋯ → Variables, auth & description → Auth → Get the token from**: pick the request that gets the token |
 | 401 Unauthorized | The keys are wrong or expired. Check them on the Environments tab and click **Test connection** |
 | 403 Forbidden | The keys work but don't have permission for that call |
-| 404 Not Found | On a OneRoster request the app checks why and the 💡 line says which it is: the connection's address is wrong (click **Use this address** to fix it), the id isn't in this district (it names the id), or the SIS doesn't have that list. A 404 is never the sign-in: a wrong key gives 401. |
+| 404 Not Found | The id doesn't exist in that district, or the URL is wrong |
 | 429 Too Many Requests | Slow down. In the Bulk Runner, raise **Delay between calls** |
 | Push says "Invalid username or token" | Sign in again in GitHub Desktop (**Settings → Accounts**) |
 | Push says 403 or permission denied | Ask the repo owner for Write access |

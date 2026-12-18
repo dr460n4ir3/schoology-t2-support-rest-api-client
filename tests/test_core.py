@@ -177,23 +177,6 @@ def test_oauth2_bad_credentials_reported(server):
     assert res.error and "token request failed" in res.error.lower()
 
 
-@pytest.mark.parametrize("name", ["OneRoster 1.1", "OneRoster 1.2"])
-def test_oneroster_get_token_debug_request(server, name):
-    from pathlib import Path
-
-    from restclient.collection_files import read_collection
-
-    c, problems = read_collection(Path(__file__).resolve().parent.parent / "collections" / name)
-    assert problems == []
-    r = c.find_request("Auth/Get access token (debug)")
-    assert r is not None and r.method == "POST"
-    env = Environment(variables=[KV("token_url", f"{server}/token"), KV("client_id", "cid"),
-                                 KV("client_secret", "csecret", secret=True)])
-    assert missing_variables(r, c, env) == set()  # disabled scope/body-credential rows don't count
-    _, res = engine.execute(r, c, env, SETTINGS)
-    assert res.status == 200 and res.json()["access_token"] == "tok123"
-
-
 def test_placeholder_credentials_count_as_unset():
     c = Collection(auth=Auth(type="oauth1", consumer_key="{{k}}", consumer_secret="{{s}}"))
     env = Environment(variables=[KV("k", "PASTE-CONSUMER-KEY"), KV("s", "real-secret")])
@@ -309,7 +292,7 @@ def test_bundled_examples_load():
 
     root = Path(__file__).resolve().parent.parent
     folders = [p for p in (root / "collections").iterdir() if p.is_dir()]
-    assert len(folders) >= 3
+    assert len(folders) >= 1
     for folder in folders:
         c, problems = read_collection(folder)
         assert problems == [] and any(True for _ in c.walk())

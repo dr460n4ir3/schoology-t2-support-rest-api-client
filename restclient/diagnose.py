@@ -109,7 +109,7 @@ def _variables(req: Request, c: Collection | None, env: Environment | None, auth
             continue
         value = kv.value
         looks_like_address = bool(re.match(r"^\s*https?://", value, re.I)) or bool(re.search(r"url|domain|host", name, re.I))
-        what = shape(value) if looks_like_address and not kv.secret else f"<{len(value.strip())} chars>"
+        what = shape(value) if looks_like_address else f"<{len(value.strip())} chars>"  # a shape names no one
         notes = _oddities(value, looks_like_address)
         if kv.secret:
             notes.insert(0, "marked secret 🔒")
@@ -171,7 +171,7 @@ def troubleshooting_log(req: Request, c: Collection | None, env: Environment | N
            f"SSL check: {'on' if settings.verify_ssl else 'OFF'} · Timeout: {settings.timeout_seconds} s",
            "",
            "REQUEST AS IT IS WRITTEN",
-           f"  Collection: {'built-in ' + c.name if c and c.name in ('OneRoster 1.1', 'OneRoster 1.2', 'Schoology API') else 'your own / imported' if c else '(none)'}",
+           f"  Collection: {'built-in ' + c.name if c and c.name == 'Schoology API' else 'your own / imported' if c else '(none)'}",
            f"  {req.method.upper()} {redact.redact(req.url)}",
            f"  All pages: {'on' if req.fetch_all_pages else 'off'}"]
     for kv in req.params:
